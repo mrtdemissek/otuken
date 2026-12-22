@@ -191,7 +191,8 @@
     pageCache = { mtime: st.mtimeMs, size: st.size, buf, etag: 'W/"p' + crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '"', hashes: scriptHashes(html) };
     return pageCache;
   }
-  const GZ_EXT = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.md', '.txt']);
+  // (.glb / .bin: the meshes are meshopt / quantized data that gzip still shrinks by a quarter; level 6, they are big)
+  const GZ_EXT = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.md', '.txt', '.glb', '.bin']);
   const gzCache = new Map();   // file -> { etag, buf }: the gzipped copy of a text file, per version
   const MIME = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -1827,7 +1828,7 @@
         const read = page ? (cb) => cb(null, page.buf) : (cb) => fs.readFile(file, cb);
         read((e2, raw) => {
           if (e2) { res.writeHead(500); res.end(); return; }
-          zlib.gzip(raw, { level: 9 }, (e3, buf) => {
+          zlib.gzip(raw, { level: ext === '.glb' || ext === '.bin' ? 6 : 9 }, (e3, buf) => {
             if (e3) { res.writeHead(200, Object.assign(head, { 'Content-Length': raw.length })); res.end(req.method === 'HEAD' ? undefined : raw); return; }
             gzCache.set(file, { etag, buf }); send(buf);
           });
