@@ -1468,7 +1468,13 @@ export class UI {
     if (!aging && next.reqBuildings > 0) cost += `<span class="${types.size < next.reqBuildings ? 'no' : ''}" data-r="bld">${ico('x-buildings')} ${Math.min(types.size, next.reqBuildings)}/${next.reqBuildings}</span>`;
     const hasTc = blds.some((b) => b.type === 'towncenter' && b.done && !b.dead);
     const mtxt = aging ? tr('Çağ atlanıyor…') : miss.length ? tr('Eksik: ') + miss.join(' · ') : !hasTc ? tr('Çağ atlamak için bir Kağan Otağı gerekli') : tr('Hazır! Sağdaki düğmeyle çağ atla');
-    const sig = steps.map((s) => (s[1] ? 1 : 0)).join('') + '|' + p.age + '|' + mtxt + '|' + cost;
+    // what is missing besides resources (building types, named buildings, the minimum stay) for the age button's tooltip
+    const resIc = Object.values(RES_ICON);
+    this._ageMiss = miss.filter((m) => !resIc.some((ic) => m.startsWith(ic))).map((m) => stripIcons(m).trim()).filter(Boolean).join(' · ');
+    // (mtxt is not shown: the amounts still missing change all the time, so it must not rebuild the panel; the top
+    // block is still re-measured when it changes)
+    if (this._objMiss !== mtxt) { this._objMiss = mtxt; this._clearDirty = true; }
+    const sig = steps.map((s) => (s[1] ? 1 : 0)).join('') + '|' + p.age + '|' + cost;
     const ob = this._objBarEl || this.objEl.querySelector('.obar i'), ow = 'scaleX(' + frac.toFixed(3) + ')';
     if (this._objBarW !== ow) { this._objBarW = ow; ob.style.transform = ow; }
     if (sig === this.objSig) return;
@@ -1481,10 +1487,7 @@ export class UI {
     // (player 2026-11-23: "the materials in the age bar have no names") each chip names itself on hover / tap
     for (const ch of acost.querySelectorAll('[data-r]')) this._chipTip(ch, ch.dataset.r);
     /* (owner 2026-11-22) no 'Eksik: …' line: the cost chips show what is short and the age button's tooltip lists the rest */
-    const om = this.objEl.querySelector('.om'); om.innerHTML = ''; om.classList.remove('ready'); void mtxt;
-    // what is missing besides resources (building types, named buildings, the minimum stay) for the age button's tooltip
-    const resIc = Object.values(RES_ICON);
-    this._ageMiss = miss.filter((m) => !resIc.some((ic) => m.startsWith(ic))).map((m) => stripIcons(m).trim()).filter(Boolean).join(' · ');
+    const om = this.objEl.querySelector('.om'); om.innerHTML = ''; om.classList.remove('ready');
   }
 
   // the age-up button of the next age box: the town center's own age-up action (same check / run as the card button)
