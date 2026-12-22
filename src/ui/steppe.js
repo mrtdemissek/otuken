@@ -99,7 +99,7 @@ export function steppeBar({ ui, topbar, pCard, topActs, mailBtn, gearBtn, roundB
 export function steppeLayout({ ui, root, body, listEl, notes, foot, chatCol, addItem, click }) {
   root.classList.add('m4');
   const col = h('div', 'm4-col'), plate = h('div', 'm4-plate'), nav = h('nav', 'm4-nav'), hint = h('p', 'm4-hint');
-  const wolf = document.createElement('img'), u = assetUrls('bozkir/bozkurt.webp');
+  const wolf = document.createElement('img'), u = assetUrls('brand/bozkurt.webp');
   wolf.className = 'm4-wolf'; wolf.alt = ''; wolf.draggable = false; wolf.src = u[0]; if (u.length > 1) wolf.dataset.host = u[1];
   const name = h('h1', 'm4-name', GAME_NAME.charAt(0) + GAME_NAME.slice(1).toLocaleLowerCase('tr')), runes = h('div', 'm4-runes', GAME_RUNES); runes.setAttribute('aria-hidden', 'true');
   plate.append(wolf, name, runes); frame(plate, 'plate');

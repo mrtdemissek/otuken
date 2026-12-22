@@ -83,6 +83,11 @@
     css('otuken-menu3-font', 'https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;600;700&family=Literata:wght@500;600;700;800&family=Mulish:wght@500;600;700;800&display=swap');
     css('otuken-t3', t + 'theme3.css');
     css('otuken-menu3-css', t + 'menu3.css');
+    if (!/[?&]menu=(3|eski)\b/.test(q)) {   /* the menu on the steppe (src/ui/backdrop.js): its looks and the still picture of the scene */
+      css('steppe-css', t + 'steppe.css');
+      var tm; try { tm = localStorage.getItem('otuken.menuTime'); } catch (e) {}
+      document.write('<link rel="preload" as="image" href="./assets/bozkir/' + (tm === 'gece' || tm === 'safak' ? tm : 'aksam') + '.webp">');
+    }
   }
   /* every module of the game is asked for now, in parallel with the stylesheets. (Found level by level - main.js,
      what it imports, what those import, then the menu's own modules - they took 7 request waves one after the other.)

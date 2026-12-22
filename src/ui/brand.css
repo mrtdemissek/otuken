@@ -30,7 +30,7 @@
   font-family: var(--br-runes); font-weight: 400; line-height: 1; color: var(--br-sky-hi);
   direction: rtl; unicode-bidi: isolate; white-space: nowrap;
 }
-.brand-emblem { display: inline-block; flex: none; background: url(../../assets/brand/emblem.svg) center / contain no-repeat; }
+.brand-emblem { display: inline-block; flex: none; background: url(../../assets/brand/bozkurt.webp) center / contain no-repeat; }
 .brand-horn { display: inline-block; flex: none; background: url(../../assets/brand/horn.svg) center / contain no-repeat; }
 .brand-horn-r { transform: scaleX(-1); }
 
