@@ -699,6 +699,7 @@ function startDemoWork(game) {
   }
 }
 
+let warmFrames = 3;
 function startDemo() {
   try {
     // (owner 2026-12-22) the menu stands on its own scene (src/ui/backdrop.js): behind it only the smallest empty world,
@@ -855,7 +856,9 @@ function frame(now) {
   const rawDt = Math.min(dt, 0.5);
   if (dt > 0.05) dt = 0.05;
   const cpu0 = performance.now();
-  if (app.demo && backdropOn()) { try { app.ui.update(rawDt); } catch (err) { if (++failCount === 1) showError(err); } return; }   // (the menu's scene draws itself)
+  // (the menu's scene draws itself; only once, when the first models are in, a few frames of the game are drawn unseen:
+  // its shaders and textures are then ready, or the first match would open about a second later)
+  if (app.demo && backdropOn() && !(warmFrames > 0 && eraSettled(1) && warmFrames--)) { try { app.ui.update(rawDt); } catch (err) { if (++failCount === 1) showError(err); } return; }
   try {
     const game = app.game;
     if (game) {

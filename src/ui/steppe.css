@@ -76,6 +76,7 @@ body:not(:has(#bozkir)) .m3-root.m4::before { content: ""; position: absolute; i
 /* ---- the hour of the day and the compass ---- */
 .m4-low { position: absolute; right: calc(3 * var(--r)); bottom: calc(2.6 * var(--r)); display: flex; align-items: flex-end; gap: calc(2.4 * var(--r)); }
 .m4-compass svg { display: block; width: calc(17 * var(--r)); height: calc(17 * var(--r)); }
+.m4-low::before { content: ""; position: absolute; inset: 20% -8% -20% -14%; z-index: -1; background: radial-gradient(closest-side, rgba(4,7,14,.62), rgba(4,7,14,0)); pointer-events: none; }
 .m4-hours { display: flex; gap: calc(.4 * var(--r)); margin-bottom: calc(2.2 * var(--r)); }
 #ui .m4-hours button { all: unset; cursor: pointer; padding: calc(.5 * var(--r)) calc(1.3 * var(--r)) calc(.7 * var(--r)); font: 600 calc(1.9 * var(--r))/1.2 var(--m4-head); color: #ddd0b0; text-shadow: 0 0 3px rgba(4,7,14,.95), 0 1px 10px rgba(4,7,14,.9); border-bottom: calc(.2 * var(--r)) solid transparent; }
 #ui .m4-hours button:hover { color: #fff; } #ui .m4-hours button.on { color: var(--m4-gold2); border-color: var(--m4-ember); }

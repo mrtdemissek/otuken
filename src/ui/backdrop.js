@@ -3,7 +3,7 @@
 // the game draws nothing (main.js), and it is thrown away whole - context, buffers, listeners - before a match is built,
 // so a match pays nothing for it. A still picture of the same view stands there until the scene is ready, and stays
 // if the scene cannot start. ?menu=3 keeps the menu before it (the titans' battle).
-import { assetUrls, cdnFailed } from '../cdn.js';
+import { assetUrls, cdnFailed, fetchAsset } from '../cdn.js';
 
 export const STEPPE = (() => {
   try { return window.OTUKEN_MENU === 'menu3' && !/[?&]menu=(3|eski)\b/.test(location.search); } catch { return false; }
@@ -51,7 +51,7 @@ function startScene() {
   setTimeout(() => {
     if (box !== mine) return;
     import('../bozkir/sahne.js').then((m) => m.sahneKur(mine.querySelector('.bz-scene'), {
-      kok: new URL(assetUrls('bozkir/')[0], location.href).href, yedek: new URL(assetUrls('bozkir/').pop(), location.href).href, vakit: time, hafif: light || undefined, sinyal: ac.signal,
+      al: (p) => fetchAsset('bozkir/' + p, { signal: ac.signal }).then((r) => { if (!r.ok) throw new Error(p + ' ' + r.status); return r; }), vakit: time, hafif: light || undefined, sinyal: ac.signal,
     })).then((s) => {
       if (!s) return;
       if (box !== mine) { s.kapat(); return; }   // (a match began meanwhile)
