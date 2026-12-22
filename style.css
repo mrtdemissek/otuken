@@ -66,7 +66,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0d13; col
 .agebox { display: flex; flex-direction: column; align-items: center; padding: 0 10px; min-width: 120px; }
 .agebox .n { color: var(--gold); letter-spacing: 1.5px; font-size: 13px; text-transform: uppercase; font-weight: 600; }
 .agebar { width: 100%; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); margin-top: 3px; overflow: hidden; }
-.agebar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold2), #fff0c0); transition: width .2s; }
+.agebar i { display: block; height: 100%; width: 100%; transform-origin: 0 0; transform: scaleX(0); background: linear-gradient(90deg, var(--gold2), #fff0c0); transition: transform .2s; }
 .clock { font-variant-numeric: tabular-nums; color: var(--dim); padding: 0 8px; }
 .peace-badge { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 700; color: #e2c97a; background: rgba(255,255,255,.06); border: 1px solid rgba(226,201,122,.35); border-radius: 5px; padding: 2px 7px; margin-left: 2px; white-space: nowrap; }
 .tbtn { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); border-radius: 7px; width: 34px; height: 32px; font-size: 16px; transition: all .12s; }
@@ -1209,7 +1209,7 @@ html.ui-w920 .hud { --bl-z: .72; }
 .agepanel .acost .no { color: var(--red); }
 .agepanel .acost .gi { width: 14px; height: 14px; }
 .agepanel .obar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
-.agepanel .obar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--gold2), #fff0c0); transition: width .4s; }
+.agepanel .obar i { display: block; height: 100%; width: 100%; transform-origin: 0 0; transform: scaleX(0); background: linear-gradient(90deg, var(--gold2), #fff0c0); transition: transform .4s; }
 .agepanel .om { font-size: 11.5px; line-height: 1.35; color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .agepanel .om.ready { color: var(--green); font-weight: 600; }
 .agepanel .om:empty { display: none; }

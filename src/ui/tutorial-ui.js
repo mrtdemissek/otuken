@@ -155,7 +155,7 @@ export class TutorialUI {
     if (ot.textContent !== txt) ot.textContent = txt;
     if (om.textContent !== prog) om.textContent = prog;
     om.classList.toggle('ready', !!o.done);
-    bar.style.width = (((o.n - 1) + (o.done ? 1 : 0)) / o.of * 100).toFixed(1) + '%';
+    bar.style.transform = 'scaleX(' + (((o.n - 1) + (o.done ? 1 : 0)) / o.of).toFixed(3) + ')';
   }
 
   // the tutorial's end screen (ui showGameOver): returns the modal panel to show

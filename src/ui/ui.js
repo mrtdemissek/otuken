@@ -1469,8 +1469,8 @@ export class UI {
     const hasTc = blds.some((b) => b.type === 'towncenter' && b.done && !b.dead);
     const mtxt = aging ? tr('Çağ atlanıyor…') : miss.length ? tr('Eksik: ') + miss.join(' · ') : !hasTc ? tr('Çağ atlamak için bir Kağan Otağı gerekli') : tr('Hazır! Sağdaki düğmeyle çağ atla');
     const sig = steps.map((s) => (s[1] ? 1 : 0)).join('') + '|' + p.age + '|' + mtxt + '|' + cost;
-    const ob = this._objBarEl || this.objEl.querySelector('.obar i'), ow = (frac * 100).toFixed(1) + '%';
-    if (this._objBarW !== ow) { this._objBarW = ow; ob.style.width = ow; }
+    const ob = this._objBarEl || this.objEl.querySelector('.obar i'), ow = 'scaleX(' + frac.toFixed(3) + ')';
+    if (this._objBarW !== ow) { this._objBarW = ow; ob.style.transform = ow; }
     if (sig === this.objSig) return;
     this.objSig = sig; this._clearDirty = true;
     this.objEl.querySelector('.osteps').innerHTML = '';
@@ -1709,7 +1709,7 @@ export class UI {
     if (p.spectator) {
       const an = tr('👁 İzleme Modu');
       const n = this._ageNameEl || this.ageEl.querySelector('.n'); if (n.textContent !== an) n.textContent = an;
-      if (this._ageBarW !== '0%') { this._ageBarW = '0%'; (this._ageBarEl || this.ageEl.querySelector('i')).style.width = '0%'; }
+      if (this._ageBarW !== 'scaleX(0)') { this._ageBarW = 'scaleX(0)'; (this._ageBarEl || this.ageEl.querySelector('i')).style.transform = 'scaleX(0)'; }
       const ct = fmtTime(g.time || 0);
       if (this._clockTxt !== ct) { this._clockTxt = ct; this.clockEl.textContent = ct; }
       if (!this.objEl.classList.contains('hidden')) { this.objEl.classList.add('hidden'); this._clearDirty = true; }
@@ -1738,8 +1738,8 @@ export class UI {
     const n = this._ageNameEl || this.ageEl.querySelector('.n'); if (n.textContent !== an) n.textContent = an;
     let prog = 0;
     for (const b of safe(() => g.buildingsOf(this._me()), [])) { const q = b.queue?.[0]; if (q && q.kind === 'age') { prog = this._qprog(q); break; } }
-    const aw = (prog * 100).toFixed(1) + '%';
-    if (this._ageBarW !== aw) { this._ageBarW = aw; (this._ageBarEl || this.ageEl.querySelector('i')).style.width = aw; }
+    const aw = 'scaleX(' + prog.toFixed(3) + ')';
+    if (this._ageBarW !== aw) { this._ageBarW = aw; (this._ageBarEl || this.ageEl.querySelector('i')).style.transform = aw; }
     const ct = fmtTime(g.time || 0);
     if (this._clockTxt !== ct) { this._clockTxt = ct; this.clockEl.textContent = ct; }
     safe(() => this._refreshAgeBtn(g, p));
