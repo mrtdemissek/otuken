@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Fx } from './fx.js';
-import { EntityView } from './entities.js';
+import { EntityView, warmSpecks } from './entities.js';
 import { WorldBatches, Scenery } from './world-batches.js';
 import { Floaters } from './floaters.js';
 import { Shake, DamageNumbers, TIER, fallTier } from './feel.js';
@@ -217,6 +217,28 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// The soft fog of war (perf 2026-12-22): every material and the water used to blur the fog texture themselves, 25 reads
+// for each pixel of the ground, the trees and the buildings (the biggest GPU cost of a frame, and it grew with what was
+// on screen). The very same 5 x 5 kernel now runs once, in two short passes, only when the fog changed; the result
+// (FOW_SS texels per tile) is read once per pixel.
+const FOW_SS = 2;
+const FOW_BLUR_VERT = `
+varying vec2 vUv;
+void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const FOW_BLUR_FRAG = `
+uniform sampler2D uSrc; uniform vec2 uStep;
+varying vec2 vUv;
+void main(){
+  float a = texture2D(uSrc, vUv).r * 6.0;
+  a += (texture2D(uSrc, vUv - uStep).r + texture2D(uSrc, vUv + uStep).r) * 4.0;
+  a += texture2D(uSrc, vUv - uStep * 2.0).r + texture2D(uSrc, vUv + uStep * 2.0).r;
+  gl_FragColor = vec4(a / 16.0, 0.0, 0.0, 1.0);
+}`;
+// past the edge of a script map (uEdge) the light spreads wider and is gone after 3 tiles: a few reads of the soft fog
+const FOW_EDGE = (uv, d, out) => `if (uEdge > 0.5 && ${d} > 0.0) {
+  if (${d} >= 3.0) ${out} = 0.0;
+  else { float sp = (2.0 + ${d}) / uMapSize * 0.67; float a = 0.0; for (int k = -1; k <= 1; k++) for (int q = -1; q <= 1; q++) a += texture2D(uFowSoft, clamp(${uv} + vec2(float(k), float(q)) * sp, 0.0, 1.0)).r; `;
+
 const WATER_VERT = `
 varying vec3 vWorld;
 void main(){
@@ -226,7 +248,7 @@ void main(){
 }`;
 const WATER_FRAG = `
 uniform float uTime; uniform float uMapSize; uniform float uFogDensity;
-uniform sampler2D uFow; uniform sampler2D uDepth; uniform float uEdge;
+uniform sampler2D uFowSoft; uniform sampler2D uDepth; uniform float uEdge;
 uniform vec3 uSunDir; uniform vec3 uFogColor; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky;
 varying vec3 vWorld;
 void main(){
@@ -253,9 +275,9 @@ void main(){
   float alpha = mix(0.5, 0.93, smoothstep(0.0, 0.55, depth));
   alpha = clamp(max(alpha, foam * 0.85) + fres * 0.2, 0.0, 1.0);
   vec2 fo = max(-uv, uv - 1.0);
-  vec2 fq = uv * uMapSize; vec2 fwp = (uv + vec2(sin(fq.y * 0.9 + sin(fq.x * 0.37) * 2.0), sin(fq.x * 0.8 + sin(fq.y * 0.41) * 2.0)) * 0.0 / uMapSize); float fws = 0.0; for (int k = -2; k <= 2; k++) for (int q = -2; q <= 2; q++) { float wk = (k == 0 ? 6.0 : (k == 1 || k == -1) ? 4.0 : 1.0) * (q == 0 ? 6.0 : (q == 1 || q == -1) ? 4.0 : 1.0); fws += wk * texture2D(uFow, clamp(fwp + vec2(float(k), float(q)) * 0.8 / uMapSize, 0.0, 1.0)).r; } fws /= 256.0; fws = fws * fws * (3.0 - 2.0 * fws) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;
-  float fw = fws;
-  if (uEdge > 0.5 && max(fo.x, fo.y) > 0.0) { float sp = (2.0 + max(fo.x, fo.y) * uMapSize) / uMapSize; float a = 0.0; for (int k = -4; k <= 4; k++) for (int q = -4; q <= 4; q++) a += texture2D(uFow, clamp(uv + vec2(float(k), float(q)) * sp * 0.25, 0.0, 1.0)).r; fw = a / 81.0 * (1.0 - smoothstep(0.0, 3.0, max(fo.x, fo.y) * uMapSize)); }   // outside the map: daylight within a few tiles, like the border hills
+  float fw = texture2D(uFowSoft, clamp(uv, 0.0, 1.0)).r; fw = fw * fw * (3.0 - 2.0 * fw) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;
+  float fwd = max(fo.x, fo.y) * uMapSize;
+  ${FOW_EDGE('uv', 'fwd', 'fw')}fw = a / 9.0 * (1.0 - smoothstep(0.0, 3.0, fwd)); } }   // outside the map: daylight within a few tiles, like the border hills
   fw = mix(fw, 1.0, (1.0 - uEdge) * smoothstep(0.5, 7.0, (length(max(fo * uMapSize + 24.0, 0.0)) - 24.0)));
   col *= mix(0.26, 1.0, fw);
   float d = distance(cameraPosition, vWorld);
@@ -313,6 +335,8 @@ export class Renderer {
         throw e;
       }
     }
+    // (asking for a program's log makes the browser wait for its compile; ?shaderlog turns the check on)
+    r.debug.checkShaderErrors = /[?&]shaderlog\b/.test(location.search);
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.05;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -330,7 +354,7 @@ export class Renderer {
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     // a lost WebGL context (driver reset, GPU memory) shows a black canvas: let the browser restore it
     canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); console.warn('[Renderer] WebGL context lost'); this._ctxLost = true; }, false);
-    canvas.addEventListener('webglcontextrestored', () => { console.warn('[Renderer] WebGL context restored'); this._ctxLost = false; this._arAvg = null; }, false);
+    canvas.addEventListener('webglcontextrestored', () => { console.warn('[Renderer] WebGL context restored'); this._ctxLost = false; this._arAvg = null; this._fowDirty = true; }, false);
 
     this.scene = new THREE.Scene();
     // (Three.js Object3D.updateMatrix() sets matrixWorldNeedsUpdate = true, which forces every child in the scene
@@ -349,7 +373,7 @@ export class Renderer {
     // shared uniforms (fog of war, time)
     this._blankFow = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
     this._blankFow.needsUpdate = true;
-    this.shared = { uFow: { value: this._blankFow }, uMapSize: { value: 96 }, uTime: { value: 0 }, uEdge: { value: 0 } };
+    this.shared = { uFow: { value: this._blankFow }, uFowSoft: { value: this._blankFow }, uMapSize: { value: 96 }, uTime: { value: 0 }, uEdge: { value: 0 } };
     this.sunDir = new THREE.Vector3(0.7, 0.44, 0.3).normalize();   // (style trial: a lower sun, longer shadows)
 
     // lights
@@ -441,7 +465,7 @@ export class Renderer {
     const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey && mat.customProgramCacheKey.call(mat);   // keep a material's own patch (the mine glint)
     mat.onBeforeCompile = (sh, rr) => {
       if (prev) prev.call(mat, sh, rr);
-      sh.uniforms.uFow = u.uFow; sh.uniforms.uMapSize = u.uMapSize; sh.uniforms.uTime = u.uTime; sh.uniforms.uEdge = u.uEdge;
+      sh.uniforms.uFow = u.uFow; sh.uniforms.uFowSoft = u.uFowSoft; sh.uniforms.uMapSize = u.uMapSize; sh.uniforms.uTime = u.uTime; sh.uniforms.uEdge = u.uEdge;
       let bv = '#include <begin_vertex>\n';
       if (sway > 0) {
         bv += `#ifdef USE_INSTANCING
@@ -470,15 +494,15 @@ export class Renderer {
       // far out a soft haze of the sky's fog colour
       const fowLine = opt.outside
         ? 'vec2 fo = max(-vFowUv, vFowUv - 1.0); float fd = (length(max(fo * uMapSize + 24.0, 0.0)) - 24.0);\n' +
-          'vec2 fwc = clamp(vFowUv, 0.0, 1.0); float fwo = 0.0; for (int k = -2; k <= 2; k++) for (int q = -2; q <= 2; q++) { float wk = (k == 0 ? 6.0 : (k == 1 || k == -1) ? 4.0 : 1.0) * (q == 0 ? 6.0 : (q == 1 || q == -1) ? 4.0 : 1.0); fwo += wk * texture2D(uFow, clamp(fwc + vec2(float(k), float(q)) * 0.8 / uMapSize, 0.0, 1.0)).r; } fwo /= 256.0; fwo = fwo * fwo * (3.0 - 2.0 * fwo);\n' +   // (owner 2026-12-11: same soft sample as the map itself, so no bright seam line at the edge)
-          'if (uEdge > 0.5 && fd > 0.0) { float sp = (2.0 + fd) / uMapSize; float a = 0.0; for (int k = -4; k <= 4; k++) for (int q = -4; q <= 4; q++) a += texture2D(uFow, clamp(vFowUv + vec2(float(k), float(q)) * sp * 0.25, 0.0, 1.0)).r; fwo = mix(fwo, a / 81.0, smoothstep(0.0, 2.0, fd)) * (1.0 - smoothstep(0.0, 3.0, fd)); }\n' +
+          'float fwo = texture2D(uFowSoft, clamp(vFowUv, 0.0, 1.0)).r; fwo = fwo * fwo * (3.0 - 2.0 * fwo);\n' +   // (owner 2026-12-11: same soft sample as the map itself, so no bright seam line at the edge)
+          FOW_EDGE('vFowUv', 'fd', 'fwo') + 'fwo = mix(fwo, a / 9.0, smoothstep(0.0, 2.0, fd)) * (1.0 - smoothstep(0.0, 3.0, fd)); } }\n' +
           'gl_FragColor.rgb *= mix(mix(0.26, 1.0, fwo), 1.0, (1.0 - uEdge) * smoothstep(0.5, 7.0, fd));\n' +
           '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, (1.0 - uEdge) * 0.3 * smoothstep(6.0, 90.0, fd));\n#endif\n' +
           // (owner 2026-12-11, as 0 A.D. does it: on script maps the world past the edge sinks into darkness within ~10 tiles)
           'gl_FragColor.rgb *= mix(1.0, 1.0 - 0.96 * smoothstep(-3.0, 10.0, fd), uEdge);\n'   // (owner 2026-12-11: dark, but the land out there still shows)
-        : 'vec2 fq = vFowUv * uMapSize; vec2 fwp = (vFowUv + vec2(sin(fq.y * 0.9 + sin(fq.x * 0.37) * 2.0), sin(fq.x * 0.8 + sin(fq.y * 0.41) * 2.0)) * 0.0 / uMapSize); float fws = 0.0; for (int k = -2; k <= 2; k++) for (int q = -2; q <= 2; q++) { float wk = (k == 0 ? 6.0 : (k == 1 || k == -1) ? 4.0 : 1.0) * (q == 0 ? 6.0 : (q == 1 || q == -1) ? 4.0 : 1.0); fws += wk * texture2D(uFow, clamp(fwp + vec2(float(k), float(q)) * 0.8 / uMapSize, 0.0, 1.0)).r; } fws /= 256.0; fws = fws * fws * (3.0 - 2.0 * fws) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;\n' +
+        : 'float fws = texture2D(uFowSoft, vFowUv).r; fws = fws * fws * (3.0 - 2.0 * fws) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;\n' +
           'gl_FragColor.rgb *= mix(0.26, 1.0, fws);\n';   // (owner 2026-12-11: sight edges soft and natural, no tile steps)
-      sh.fragmentShader = 'uniform sampler2D uFow;\nuniform float uMapSize;\nuniform float uEdge;\nvarying vec2 vFowUv;\n' +
+      sh.fragmentShader = 'uniform sampler2D uFowSoft;\nuniform float uMapSize;\nuniform float uEdge;\nvarying vec2 vFowUv;\n' +
         sh.fragmentShader.replace('#include <dithering_fragment>', fowLine + '#include <dithering_fragment>');
     };
     mat.customProgramCacheKey = () => 'otuken_' + sway.toFixed(4) + '_' + (hide ? 1 : 0) + (opt.outside ? '_out' : '') + (prevKey ? '_' + prevKey : '');
@@ -537,6 +561,32 @@ export class Renderer {
     this._subscribe();
   }
 
+  /** Match start: every shader program the match can need is compiled now, and drawn once with the first frame. */
+  warmPrograms() {
+    try {
+      if (this.entityView) this.entityView.update(0, this.time);   // (the views of what already stands)
+      if (!this._warmG) { this._warmG = warmSpecks((m) => this.patchMaterial(m)); this._warmI = this._warmF = 0; }   // (kept: its materials hold the programs)
+      this.scene.add(this._warmG.now); this._warmOn = true;
+      this.renderer.compile(this.scene, this.camera);
+    } catch (err) { console.warn('[Renderer] warm-up', err); }
+  }
+
+  // compile() takes the number of clipping planes from whatever was drawn last, not from its material: the programs of the
+  // rising walls came out without their plane, and the right ones were still built at the first site. So one empty
+  // triangle with the same planes is drawn first, to a target of one pixel.
+  _warmClip(planes) {
+    let q = this._clipQ;
+    if (!q) {
+      const geo = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial()); mesh.frustumCulled = false;
+      q = this._clipQ = { scene: new THREE.Scene().add(mesh), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), mat: mesh.material, cut: new THREE.MeshBasicMaterial(), mesh, rt: new THREE.WebGLRenderTarget(1, 1) };
+    }
+    if (planes) q.cut.clippingPlanes = planes;
+    q.mesh.material = planes ? q.cut : q.mat;
+    const r = this.renderer, back = r.getRenderTarget();
+    try { r.setRenderTarget(q.rt); r.render(q.scene, q.cam); } finally { r.setRenderTarget(back); }
+  }
+
   _disposeWorld() {
     const ev = this.game && this.game.events;
     if (ev && ev.off) for (const [n, f] of this._subs) { try { ev.off(n, f); } catch (e) { /* ignore */ } }
@@ -573,9 +623,10 @@ export class Renderer {
     if (this.floaters) this.floaters.clear();
     if (this.shake) { this.shake.clear(); this.dmgNums.clear(); }
     if (this.fowTex) { this.fowTex.dispose(); this.fowTex = null; }
+    if (this._fowRT) { for (const t of this._fowRT) t.dispose(); this._fowRT = null; }
     this._fowPrev = null; this._fowPrev32 = null; this._fowAct = null; this._fowInAct = null; this._fowActN = 0; this._fowFogRef = null; this._fowFog32 = null;
     if (this.depthTex) { this.depthTex.dispose(); this.depthTex = null; }
-    this.shared.uFow.value = this._blankFow;
+    this.shared.uFow.value = this.shared.uFowSoft.value = this._blankFow;
     this.trees = new Map(); this._treeIdx = new Map();
     this._falling = [];
     this.treeMeshes = null;
@@ -607,6 +658,9 @@ export class Renderer {
     t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
     t.needsUpdate = true;
     this.shared.uFow.value = t;
+    const rt = (w, h) => new THREE.WebGLRenderTarget(w, h, { format: THREE.RedFormat, type: THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, generateMipmaps: false });
+    this._fowRT = [rt(N * FOW_SS, N), rt(N * FOW_SS, N * FOW_SS)];   // (across, then down)
+    this.shared.uFowSoft.value = this._fowRT[1].texture; this._fowDirty = true;
     this._fowVer = -1; this._fowFirst = true;
   }
 
@@ -624,7 +678,7 @@ export class Renderer {
         cur[i] = target; out[i] = target; prev[i] = f; inAct[i] = 0;
       }
       this._fowActN = 0;
-      this._fowSoft(); this.fowTex.needsUpdate = true;
+      this._fowSoft(); this.fowTex.needsUpdate = this._fowDirty = true;
       return;
     }
     let actN = this._fowActN;
@@ -684,7 +738,24 @@ export class Renderer {
       if (c === target) { inAct[i] = 0; act[k] = act[--actN]; }
     }
     this._fowActN = actN;
-    if (changed) { this._fowSoft(sparse); this.fowTex.needsUpdate = true; }
+    if (changed) { this._fowSoft(sparse); this.fowTex.needsUpdate = this._fowDirty = true; }
+  }
+
+  // the blur of the fog texture the materials read (FOW_BLUR_FRAG): two small passes, only when the fog changed
+  _drawFowSoft() {
+    if (!this._fowDirty || !this._fowRT) return;
+    this._fowDirty = false;
+    let q = this._fowQuad;
+    if (!q) {
+      const mat = new THREE.ShaderMaterial({ uniforms: { uSrc: { value: null }, uStep: { value: new THREE.Vector2() } }, vertexShader: FOW_BLUR_VERT, fragmentShader: FOW_BLUR_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); mesh.frustumCulled = false;
+      q = this._fowQuad = { scene: new THREE.Scene().add(mesh), cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), u: mat.uniforms };
+    }
+    const r = this.renderer, back = r.getRenderTarget(), d = 0.8 / this.N;
+    try {
+      q.u.uSrc.value = this.fowTex; q.u.uStep.value.set(d, 0); r.setRenderTarget(this._fowRT[0]); r.render(q.scene, q.cam);
+      q.u.uSrc.value = this._fowRT[0].texture; q.u.uStep.value.set(0, d); r.setRenderTarget(this._fowRT[1]); r.render(q.scene, q.cam);
+    } finally { r.setRenderTarget(back); }
   }
 
   // Keep horizontal sums and the rounded first pass between frames. Each
@@ -814,7 +885,7 @@ export class Renderer {
       const TC = TERRAIN_CHUNK, nC = Math.ceil(N / TC), chunks = [];
       for (let cz = 0; cz < nC; cz++) for (let cx = 0; cx < nC; cx++) {
         const x0 = cx * TC, z0 = cz * TC, x1 = Math.min(N, x0 + TC), z1 = Math.min(N, z0 + TC);
-        const ci = new Uint32Array((x1 - x0) * (z1 - z0) * 6);
+        const ci = new Uint32Array(TC * TC * 6);   // (all the same length, so any chunk fits any slot; the map's last ones end in empty triangles)
         let q = 0;
         for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
           const a = z * W + x, b = a + 1, c = a + W, d = c + 1;
@@ -824,7 +895,9 @@ export class Renderer {
         this._terrBound(m);
         chunks.push(m);
       }
-      mesh.chunks = []; mesh.previous = [];
+      const need = nC * nC * TC * TC * 6;
+      if (geo.index.array.length < need) geo.setIndex(new THREE.BufferAttribute(new Uint32Array(need), 1).setUsage(THREE.DynamicDrawUsage));
+      mesh.chunks = []; mesh.fresh = []; mesh.stamp = 0;
       this._terrChunks = chunks; this._terrNC = nC;
     }
 
@@ -1093,23 +1166,33 @@ export class Renderer {
   _cullTerrain(fr) {
     if (!this._terrChunks || (!this._terrDirty && this._worldBatches.projection.equals(this._frM))) return;
     this._terrDirty = false;
-    const mesh = this.terrain, list = mesh.chunks, prev = mesh.previous;
-    list.length = 0;
-    for (const c of this._terrChunks) if (fr.intersectsSphere(c.sphere)) {
-      c.depth = this._worldBatches.point.copy(c.sphere.center).applyMatrix4(this._frM).z;
-      list.push(c);
+    // (perf 2026-12-22) a visible chunk keeps its slot in the index buffer: only the slots that changed hands go to the
+    // GPU. The list used to be sorted by distance and sent whole (up to 1.4 MB) on every frame the camera moved.
+    const mesh = this.terrain, slots = mesh.chunks, fresh = mesh.fresh, idx = mesh.geometry.index, stamp = ++mesh.stamp;
+    fresh.length = 0;
+    for (const c of this._terrChunks) if (fr.intersectsSphere(c.sphere)) { c.seen = stamp; if (!c.slotted) fresh.push(c); }
+    const step = this._terrChunks[0].indices.length;
+    let lo = -1, hi = -1, f = 0;
+    const put = (i, c) => {
+      slots[i] = c; c.slotted = true; idx.array.set(c.indices, i * step);
+      if (hi === i) { hi = i + 1; return; }
+      if (hi > lo) idx.addUpdateRange(lo * step, (hi - lo) * step);
+      lo = i; hi = i + 1;
+    };
+    for (let i = 0; i < slots.length; i++) {
+      if (slots[i].seen === stamp) continue;
+      slots[i].slotted = false;
+      if (f < fresh.length) { put(i, fresh[f++]); continue; }
+      let last = slots.pop();
+      while (slots.length > i && last.seen !== stamp) { last.slotted = false; last = slots.pop(); }
+      if (last.seen === stamp) put(i, last);
     }
-    list.sort((a, b) => a.depth - b.depth || a.id - b.id);
-    mesh.visible = list.length > 0;
-    if (list.length === prev.length && list.every((c, i) => c === prev[i])) return;
-    mesh.previous = list; mesh.chunks = prev;
-    const g = mesh.geometry, idx = g.index;
-    let n = 0;
-    for (const c of list) { idx.array.set(c.indices, n); n += c.indices.length; }
-    g.setDrawRange(0, n);
-    if (n) {
-      idx.clearUpdateRanges();
-      idx.addUpdateRange(0, n);
+    while (f < fresh.length) { slots.push(null); put(slots.length - 1, fresh[f++]); }
+    mesh.visible = slots.length > 0;
+    mesh.geometry.setDrawRange(0, slots.length * step);
+    if (hi > lo && lo >= 0) {
+      idx.addUpdateRange(lo * step, (hi - lo) * step);
+      if (idx.updateRanges.length > 24) { idx.clearUpdateRanges(); idx.addUpdateRange(0, slots.length * step); }
       idx.needsUpdate = true;
     }
   }
@@ -1220,7 +1303,7 @@ export class Renderer {
     dt.magFilter = dt.minFilter = THREE.LinearFilter;
     dt.needsUpdate = true;
     this.waterU = {
-      uTime: this.shared.uTime, uMapSize: this.shared.uMapSize, uFow: this.shared.uFow, uEdge: this.shared.uEdge,
+      uTime: this.shared.uTime, uMapSize: this.shared.uMapSize, uFowSoft: this.shared.uFowSoft, uEdge: this.shared.uEdge,
       uDepth: { value: dt }, uSunDir: { value: this.sunDir },
       uFogColor: { value: new THREE.Color(HORIZON) }, uFogDensity: { value: FOG_DENSITY },
       uDeep: { value: new THREE.Color((this.climate || CLIMATES.temperate).deep) }, uShallow: { value: new THREE.Color((this.climate || CLIMATES.temperate).shallow) },
@@ -2153,13 +2236,20 @@ export class Renderer {
     this.dmgNums.update(dt, this._fv); this.shake.update(dt);
     // (a resolution change clears the canvas: it happens right before drawing, so no frame is left black)
     this._adaptResolution();
-    try { glbWarm(this.renderer); } catch (err) { /* warming is only a head start */ }
+    this._drawFowSoft();
+    try { glbWarm(this.renderer, this.scene.fog); } catch (err) { /* warming is only a head start */ }
     try {
       this.shake.draw(this.camera, this._c.dist, () => this.renderer.render(this.scene, this.camera));
     } catch (err) {
       // Loss can occur inside the draw, before webglcontextlost is dispatched.
       // Three r160 passes a null createShader result straight to shaderSource.
       if (!gl.isContextLost()) throw err;
+    }
+    if (this._warmOn) { this._warmOn = false; this.scene.remove(this._warmG.now); }
+    else if (this._warmG && !this._night && (this._warmI | 0) < this._warmG.later.length && ++this._warmF % 3 === 0) {
+      const o = this._warmG.later[this._warmI];
+      try { this._warmClip(o.material.clippingPlanes); this.renderer.compile(o, this.camera, this.scene); } catch (err) { /* compiled when first drawn */ }
+      this._warmI++;
     }
   }
 
@@ -2188,9 +2278,13 @@ export class Renderer {
     const ft = now - last;
     if (ft <= 0 || ft > 250) return;                       // (first frame, tab switch, a stall: not a measure)
     this._arAvg = this._arAvg == null ? ft : this._arAvg * 0.95 + ft * 0.05;
+    this._arN = (this._arN || 0) + 1; if (ft > 22) this._arLate = (this._arLate || 0) + 1;
     // (judged on a steady average over 4 s, so a single hitch never changes it; going back up waits 30 s
     //  after the last step down, so it does not flip back and forth)
-    if (now - (this._arT || 0) < 4000) return;
+    if (now - (this._arT || 0) < 4000 || now - (this._arW || 0) < 4000) return;
+    // (perf 2026-12-22: only when most frames of the last 4 s were slow. The few stalls of a match's first seconds were
+    //  enough for the average, and the picture stayed soft for half a minute)
+    const slow = this._arLate > this._arN / 2; this._arW = now; this._arN = this._arLate = 0;
     const maxPr = this.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, 2), minPr = Math.min(maxPr, 0.75);
     const pr = this.renderer.getPixelRatio();
     // stepping all the way down did not make frames any faster (the browser holds the frame rate itself, e.g.
@@ -2206,7 +2300,7 @@ export class Renderer {
       }
     }
     if (this._arCapAvg != null && this._arAvg < this._arCapAvg * 0.6) this._arCapAvg = null;   // (the cap is gone)
-    if (this._arAvg > 24 && pr > minPr + 0.01 && !(this._arCapAvg != null && this._arAvg < this._arCapAvg * 1.15)) {
+    if (slow && this._arAvg > 24 && pr > minPr + 0.01 && !(this._arCapAvg != null && this._arAvg < this._arCapAvg * 1.15)) {
       this._arT = now; this._arSlowAt = now; if (!this._arStep) this._arStep = { pr, avg: this._arAvg };
       this.renderer.setPixelRatio(Math.max(minPr, pr - 0.25)); this.resize();
     } else if (this._arAvg < 17.5 && pr < maxPr - 0.01 && now - (this._arSlowAt || 0) > 30000) {

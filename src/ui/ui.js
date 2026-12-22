@@ -2967,7 +2967,7 @@ export class UI {
     const g = this.game, ps = this._statsPlayers(showAll);
     const row = (label, fn) => `<tr><td>${label}</td>${ps.map((p) => `<td>${fn(p)}</td>`).join('')}</tr>`;
     const st = (p) => p.stats || {};
-    let h = '<table class="st"><tr><th></th>' + ps.map((p) => `<th><span class="dot" style="background:${hex(PLAYER_COLORS[p.id] ?? 0xffffff)}"></span>${p.id === this._me() ? tr('Sen') : this.game?.mp ? esc(this._pname(p.id)) + ` <small>T${this._teamOf(p.id)}</small>` : tr('Rakip ') + p.id}${p.defeated ? ' ☠' : ''}</th>`).join('') + '</tr>';
+    let h = `<div class="st-wrap"><table class="st"><tr><th></th>` + ps.map((p) => `<th><span class="dot" style="background:${hex(PLAYER_COLORS[p.id] ?? 0xffffff)}"></span>${p.id === this._me() ? tr('Sen') : this.game?.mp ? esc(this._pname(p.id)) + ` <small>T${this._teamOf(p.id)}</small>` : tr('Rakip ') + p.id}${p.defeated ? ' ☠' : ''}</th>`).join('') + '</tr>';
     h += row(tr('Skor'), (p) => `<b style="color:var(--gold)">${this._score(p)}</b>`);
     h += row(tr('Çağ'), (p) => tr(AGES[p.age]?.name) || p.age);
     // (players 2026-11-22) what each side has right now: soldiers (ships included) and villagers
@@ -2982,7 +2982,7 @@ export class UI {
     h += row(tr('Kaybedilen Bina'), (p) => st(p).buildingsLost || 0);
     h += row(tr('Yıkılan Düşman Binası'), (p) => st(p).razed || 0);
     h += row(tr('Araştırma'), (p) => (typeof st(p).techs === 'number' ? st(p).techs : p.techs?.size || 0));
-    return h + '</table>';
+    return h + '</table></div>';
   }
   _armyNow() {
     const army = {}, vil = {};
@@ -3070,7 +3070,7 @@ export class UI {
     this.modalLocked = false; this.techTiles = null;
     this.modalEl.innerHTML = '';
     const m = el('div', 'modal panel t3-over', `<h2>${tr('İstatistikler')}</h2><div style="color:var(--dim)">${tr('Süre: {0} · Rakipler yalnızca keşfedildiğinde listelenir', fmtTime(this.game.time || 0))}</div>${this._statsTable(false)}`);
-    this._graphs(m, false);
+    m.style.setProperty('--pn', this._statsPlayers(false).length); this._graphs(m, false);
     const b = el('button', 'mbtn small', tr('Kapat')); b.onclick = () => { this._click(); this._closeModal(); };
     m.append(b); this.modalEl.append(m); this.modalEl.classList.remove('hidden');
   }
@@ -3087,7 +3087,7 @@ export class UI {
       ? `<h1 class="win">${tr('MAÇ BİTTİ')}</h1><div style="color:var(--dim)">${wtxt}${tr('Süre: {0}', fmtTime(this.game.time || 0))}</div>`
       : `<h1 class="${won ? 'win' : 'lose'}">${won ? tr('ZAFER') : tr('YENİLGİ')}</h1><div style="color:var(--dim)">${wtxt}${won ? (this.game.mp ? tr('Takımın tüm rakipleri alt etti.') : tr('Tüm rakiplerini alt ettin. Uygarlığın çağlara damga vurdu.')) : tr('Uygarlığın tarihe karıştı.')} · ${tr('Süre: {0}', fmtTime(this.game.time || 0))}</div>`;
     const m = el('div', 'modal panel t3-over', `${headHtml}${this._statsTable(true)}`);
-    this._graphs(m, true);
+    m.style.setProperty('--pn', this._statsPlayers(true).length); this._graphs(m, true);
     const btn = (t, fn, cls = '') => { const b = el('button', 'mbtn small ' + cls, t); b.onclick = () => { this._click(); fn(b); }; m.append(b); };
     const cfg = this.game.cfg;
     if (!this.app.net) btn(tr('Yeniden Oyna'), (b) => withBusy(b, () => { this._closeModal(true); this.app.newGame({ ...cfg, seed: (Math.random() * 1e9) | 0 }); }, { paint: true, loading: tr('Dünya kuruluyor') }), 'primary');

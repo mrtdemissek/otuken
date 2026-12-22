@@ -935,15 +935,15 @@ html:not(.touch).theme3 .menu-box.setup { max-height: calc(94vh / var(--zv, 1));
   background: linear-gradient(180deg, #fff0bf 0%, #f0c765 48%, #b98836 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
 }
 .theme3 .modal h1.lose { color: #d8695d; }
-.theme3 .overlay > .modal > table.st {
+.theme3 .overlay > .modal > .st-wrap > table.st {
   margin: 14px 0; font-size: 13.5px; border-collapse: separate; border-spacing: 0;
   border: 1px solid var(--t3-inset-edge); border-radius: 12px; background: var(--t3-inset-bg); box-shadow: var(--t3-inset-shadow);
 }
-.theme3 .overlay > .modal > table.st th, .theme3 .overlay > .modal > table.st td { padding: 6px 14px; }
-.theme3 .overlay > .modal > table.st th { padding-top: 10px; padding-bottom: 8px; border-bottom-color: rgba(201, 160, 86, .4); }
-.theme3 .overlay > .modal > table.st td { font-weight: 700; }
-.theme3 .overlay > .modal > table.st td:first-child { font-weight: 600; }
-.theme3 .overlay > .modal > table.st tr:last-child td { border-bottom: 0; }
+.theme3 .overlay > .modal > .st-wrap > table.st th, .theme3 .overlay > .modal > .st-wrap > table.st td { padding: 6px 14px; }
+.theme3 .overlay > .modal > .st-wrap > table.st th { padding-top: 10px; padding-bottom: 8px; border-bottom-color: rgba(201, 160, 86, .4); }
+.theme3 .overlay > .modal > .st-wrap > table.st td { font-weight: 700; }
+.theme3 .overlay > .modal > .st-wrap > table.st td:first-child { font-weight: 600; }
+.theme3 .overlay > .modal > .st-wrap > table.st tr:last-child td { border-bottom: 0; }
 .theme3 table.st th small { font-family: var(--sans); color: var(--muted); letter-spacing: 0; }
 
 /* graphs */
@@ -1052,7 +1052,7 @@ html:not(.touch).theme3 .menu-box.setup { max-height: calc(94vh / var(--zv, 1));
 .theme3 .tut-story .mbtn.small { margin: 8px 0 4px; min-width: 96px; }
 .theme3 .tut-hl { outline-color: #f2c552; }
 @media (max-height: 800px) {
-  .theme3 .overlay > .modal > table.st th, .theme3 .overlay > .modal > table.st td { padding-top: 4px; padding-bottom: 4px; }
+  .theme3 .overlay > .modal > .st-wrap > table.st th, .theme3 .overlay > .modal > .st-wrap > table.st td { padding-top: 4px; padding-bottom: 4px; }
   .theme3 .modal h1 { font-size: 40px; margin-bottom: 6px; }
 }
 
@@ -1062,6 +1062,16 @@ html:not(.touch).theme3 .menu-box.setup { max-height: calc(94vh / var(--zv, 1));
 .theme3 .modal.t3-over > * { flex: 0 0 100%; min-width: 0; }
 .theme3 .modal.t3-over > .mbtn { flex: 0 0 auto; order: 1; margin: 2px 5px 6px; }
 .theme3 .modal.t3-over > .hgraph { order: 2; }
+/* (owner 2026-12-22 "sıkışma ve taşma") the window grows with the number of players (--pn), every player gets the same
+   column, and on a narrow screen only the table scrolls sideways, with the row names staying in view */
+.theme3 .overlay > .modal.t3-over { width: min(max(720px, calc(250px + var(--pn, 2) * 116px)), calc(96vw / var(--zv, 1))); overflow-x: hidden; }
+.theme3 .t3-over > .st-wrap { margin: 14px 0; overflow-x: auto; border-radius: 12px; }
+.theme3 .overlay > .modal.t3-over > .st-wrap > table.st { margin: 0; table-layout: fixed; width: 100%; min-width: calc(176px + var(--pn, 2) * 88px); }
+.theme3 .t3-over table.st th:first-child { width: 176px; }
+.theme3 .overlay > .modal.t3-over table.st :is(th, td) { padding: 5px 10px; overflow-wrap: anywhere; vertical-align: middle; }
+.theme3 .overlay > .modal.t3-over table.st :is(th, td):first-child { position: sticky; left: 0; z-index: 1; background: #14181d; }
+.theme3 .overlay > .modal.t3-over table.st th { padding-top: 9px; vertical-align: bottom; letter-spacing: .04em; }
+.theme3 .t3-over table.st th .dot { display: block; margin: 0 0 4px auto; }
 
 /* "Düşük" graphics quality: the HUD panels are the plain opaque plaque again, without the blur (renderer.setQuality) */
 .theme3.gfx-low .panel { background: linear-gradient(180deg, #202123, #131415); -webkit-backdrop-filter: none; backdrop-filter: none; }

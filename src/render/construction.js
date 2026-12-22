@@ -44,6 +44,21 @@ function plotMat() {
   _plotMat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 1, metalness: 0 });
   return _plotMat;
 }
+// the material of a wall or roof that rises behind a clipping plane: m0's own look, open at the top
+export function cutMaterial(m0, plane) {
+  const cl = m0.clone(); cl.clippingPlanes = [plane]; cl.clipShadows = true;
+  // cap the cut: back faces seen through the open top are lit as an upward-facing surface (no black hole)
+  if (cl.isMeshStandardMaterial || cl.isMeshLambertMaterial || cl.isMeshPhongMaterial) {
+    const ob = m0.onBeforeCompile; cl.side = THREE.DoubleSide;
+    cl.onBeforeCompile = (sh, r) => { if (ob && ob !== THREE.Material.prototype.onBeforeCompile) ob.call(cl, sh, r);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!gl_FrontFacing) normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (!gl_FrontFacing) diffuseColor.rgb *= 0.8;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.45;'); };
+    cl.customProgramCacheKey = () => 'conscap' + (m0.customProgramCacheKey ? m0.customProgramCacheKey() : '');
+  }
+  return cl;
+}
 // era -> [foundation, pile A item, pile B item, scaffold pole]
 const ERA = [
   { found: 'log', a: 'branch', b: 'hide', pole: M.branch },
@@ -218,17 +233,7 @@ function buildRig(v, e, color) {
     const grp = k ? U.roof : U.body, pl = k ? rig.planeR : rig.planeB;
     grp.traverse(o => {
       if (!o.isMesh) return;
-      const m0 = o.material, cl = m0.clone(); cl.clippingPlanes = [pl]; cl.clipShadows = true;
-      // cap the cut: back faces seen through the open top are lit as an upward-facing surface (no black hole)
-      if (cl.isMeshStandardMaterial || cl.isMeshLambertMaterial || cl.isMeshPhongMaterial) {
-        const ob = m0.onBeforeCompile; cl.side = THREE.DoubleSide;
-        cl.onBeforeCompile = (sh, r) => { if (ob && ob !== THREE.Material.prototype.onBeforeCompile) ob.call(cl, sh, r);
-          sh.fragmentShader = sh.fragmentShader
-            .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (!gl_FrontFacing) normal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);')
-            .replace('#include <color_fragment>', '#include <color_fragment>\nif (!gl_FrontFacing) diffuseColor.rgb *= 0.8;')
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (!gl_FrontFacing) totalEmissiveRadiance += diffuseColor.rgb * 0.45;'); };
-        cl.customProgramCacheKey = () => 'conscap' + (m0.customProgramCacheKey ? m0.customProgramCacheKey() : '');
-      }
+      const m0 = o.material, cl = cutMaterial(m0, pl);
       o.material = cl; rig.clones.push(o, m0, cl);
       if (!k && ((m0.emissive && m0.emissive.getHex() !== 0) || (m0.color && m0.color.getHex() === ch))) rig.details.push(o);
     });

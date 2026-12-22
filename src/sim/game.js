@@ -320,7 +320,6 @@ export class Game {
     this._bAt = new Array(N * N).fill(null);
     this._bFogVer = 1;
     this._g = new Float32Array(N * N); this._st = new Int32Array(N * N); this._par = new Int32Array(N * N); this._stamp = 0;
-    this._hn = []; this._hf = [];
     const hc = Math.ceil(N / CELL); this._hc = hc; this._cells = []; for (let i = 0; i < hc * hc; i++) this._cells.push([]);
     this._dirtyCells = [];
     if (saved) this._restore(saved); else this._generate();
@@ -2756,8 +2755,8 @@ export class Game {
 
   // ---------- pathfinding ----------
   _findPath(sx, sz, gx, gz, half, owner) {
-    const N = this.map.size, g = this._g, st = this._st, par = this._par, hn = this._hn, hf = this._hf;
-    const stamp = ++this._stamp; hn.length = 0; hf.length = 0;
+    const N = this.map.size, g = this._g, st = this._st, par = this._par;
+    const stamp = ++this._stamp;
     let s0x = Math.min(N - 1, Math.max(0, sx | 0)), s0z = Math.min(N - 1, Math.max(0, sz | 0));
     let escPt = null;
     if (!this._pass(s0x, s0z, owner)) {
@@ -2789,30 +2788,52 @@ export class Game {
     const gtx = gx | 0, gtz = gz | 0, reach = half + 0.75;
     const isGoal = half < 0 ? ((x, z) => x === gtx && z === gtz) : ((x, z) => Math.abs(x + 0.5 - gx) <= reach && Math.abs(z + 0.5 - gz) <= reach);
     const hh = (x, z) => { const dx = Math.abs(x + 0.5 - gx), dz = Math.abs(z + 0.5 - gz); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
-    const push = (n, f) => { let i = hn.length; hn.push(n); hf.push(f); while (i > 0) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hn[i] = hn[p]; hf[i] = hf[p]; i = p; } hn[i] = n; hf[i] = f; };
-    const pop = () => { const top = hn[0], n = hn.pop(), f = hf.pop(), len = hn.length; if (len > 0) { let i = 0; for (;;) { let c = i * 2 + 1; if (c >= len) break; if (c + 1 < len && hf[c + 1] < hf[c]) c++; if (hf[c] >= f) break; hn[i] = hn[c]; hf[i] = hf[c]; i = c; } hn[i] = n; hf[i] = f; } return top; };
-    const start = s0z * N + s0x; g[start] = 0; st[start] = stamp; par[start] = -1; push(start, hh(s0x, s0z));
+    // (perf 2026-12-22, frame hitches: one long route took 15-40 ms) the same search in the same order with the same
+    // numbers, so every route is bit-identical: walkability comes from the cached pass map (kept in step with the map by
+    // _blkMark) instead of up to three _pass calls per neighbour, and the heap lives in typed arrays, inlined.
+    const P0 = this._passMap(owner), cap = N * N > 28000 ? N * N >> 2 : 7000;   // (bigger maps: a quarter of the tiles)
+    let HN = this._hN, HF = this._hF, len = 0;
+    if (!HN) { HN = this._hN = new Int32Array(16384); HF = this._hF = new Float64Array(16384); }
+    const start = s0z * N + s0x, h0 = hh(s0x, s0z); g[start] = 0; st[start] = stamp; par[start] = -1; HN[0] = start; HF[0] = h0; len = 1;
     const navD = this._navMode ? this._navCoastDist() : null;
-    let best = start, bestH = hh(s0x, s0z), found = -1, count = 0;
-    while (hn.length) {
-      const cur = pop(), cx = cur % N, cz = (cur / N) | 0;
-      if (isGoal(cx, cz)) { found = cur; break; }
-      if (++count > (N * N > 28000 ? N * N >> 2 : 7000)) break;   // (bigger maps: a quarter of the tiles)
+    let best = start, bestH = h0, found = -1, count = 0;
+    while (len > 0) {
+      const cur = HN[0], cx = cur % N, cz = (cur / N) | 0;
+      { // pop
+        const n = HN[--len], f = HF[len];
+        if (len > 0) {
+          let i = 0;
+          for (;;) { let c = i * 2 + 1; if (c >= len) break; if (c + 1 < len && HF[c + 1] < HF[c]) c++; if (HF[c] >= f) break; HN[i] = HN[c]; HF[i] = HF[c]; i = c; }
+          HN[i] = n; HF[i] = f;
+        }
+      }
+      if (half < 0 ? cx === gtx && cz === gtz : Math.abs(cx + 0.5 - gx) <= reach && Math.abs(cz + 0.5 - gz) <= reach) { found = cur; break; }
+      if (++count > cap) break;
       const cg = g[cur];
-      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dz) continue; const nx = cx + dx, nz = cz + dz;
-        if (!this._pass(nx, nz, owner)) continue;
-        if (dx && dz && (!this._pass(cx + dx, cz, owner) || !this._pass(cx, cz + dz, owner))) continue;
-        const ni = nz * N + nx;
-        const pen = navD ? (navD[ni] >= 4 ? 0 : navD[ni] === 3 ? 0.8 : navD[ni] === 2 ? 2.5 : 6.0) : 0;
-        const ng = cg + (dx && dz ? 1.414 : 1) + pen;
-        if (st[ni] === stamp && g[ni] <= ng) continue;
-        st[ni] = stamp; g[ni] = ng; par[ni] = cur; const h = hh(nx, nz);
-        if (h < bestH) { bestH = h; best = ni; }
-        push(ni, ng + h);
+      if (len + 8 > HN.length) { const a = new Int32Array(HN.length * 2), b = new Float64Array(HN.length * 2); a.set(HN); b.set(HF); HN = this._hN = a; HF = this._hF = b; }
+      const xl = cx > 0, xr = cx < N - 1;
+      const w = xl && P0[cur - 1] === 1, e = xr && P0[cur + 1] === 1;
+      for (let dz = -1; dz <= 1; dz++) {
+        const nz = cz + dz; if (nz < 0 || nz >= N) continue;
+        const row = nz * N, vert = dz !== 0 && P0[row + cx] === 1;   // (a diagonal step needs both straight neighbours open)
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0) { if (!vert) continue; }
+          else if (dz === 0) { if (dx < 0 ? !w : !e) continue; }
+          else if (!vert || (dx < 0 ? !w : !e) || P0[row + cx + dx] !== 1) continue;
+          const nx = cx + dx, ni = row + nx;
+          const pen = navD ? (navD[ni] >= 4 ? 0 : navD[ni] === 3 ? 0.8 : navD[ni] === 2 ? 2.5 : 6.0) : 0;
+          const ng = cg + (dx && dz ? 1.414 : 1) + pen;
+          if (st[ni] === stamp && g[ni] <= ng) continue;
+          st[ni] = stamp; g[ni] = ng; par[ni] = cur;
+          const ax = Math.abs(nx + 0.5 - gx), az = Math.abs(nz + 0.5 - gz), h = ax > az ? ax + 0.414 * az : az + 0.414 * ax;
+          if (h < bestH) { bestH = h; best = ni; }
+          const f = ng + h; let i = len++;   // push
+          while (i > 0) { const q = (i - 1) >> 1; if (HF[q] <= f) break; HN[i] = HN[q]; HF[i] = HF[q]; i = q; }
+          HN[i] = ni; HF[i] = f;
+        }
       }
     }
-    if (found < 0 && hn.length > 0) {
+    if (found < 0 && len > 0) {
       // A* hit its node cap around a large wall / building line / forest / island: fall back to BFS so units never stall on the near side
       const P = this._passMap(owner);
       const gk = half < 0 && gtx >= 0 && gtz >= 0 && gtx < N && gtz < N && P[gtz * N + gtx] ? [gtz * N + gtx] : null;

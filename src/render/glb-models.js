@@ -1,59 +1,54 @@
-// Ötüken - generated 3D building models (2026-11-17). Buildings of every age drawn from GLB files (Seedream concept ->
-// Meshy 3D -> shrunk offline to ~7k triangles with a small 256px texture, kucult-doku.mjs)
-// instead of the procedural models. View only: nothing here touches the simulation.
+// Ötüken - 3D building models. Buildings of every age drawn from GLB files instead of the procedural models: each age
+// has its own files (assets/models/<era>/<type>.glb, shrunk offline by otuken-denemeler/kucult.py: welded, quantized,
+// no normals). View only: nothing here touches the simulation.
 // An era's files load in the background the first time a building of that era is drawn; until a model is ready (or if
 // it fails) the procedural model is drawn, and EntityView rebuilds the building once it arrives (glbVersion()).
 // Team colour: the models carry a blue banner / roof cloth; texture pixels of that saturated blue are repainted per
-// player colour (one texture copy per model and colour). Off switch for A/B: ?glb=0 in the URL.
+// player colour (one texture copy per model and colour). Off switches for A/B in the URL: ?glb=0 (no files at all),
+// ?yapi=eski (the ages after the first load none of their own buildings: the procedural ones are drawn).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { assetUrls, cdnFailed } from '../cdn.js';
 
-// the types that have a model, per era (files: assets/models/<era>/<type>.glb). Each age's buildings evolve from the
-// previous age's model. Pasture (live sheep) and farm stay procedural; ships and the dock: see loadSea.
-const BASE = ['towncenter', 'house', 'barracks', 'storage', 'lumbercamp', 'minecamp'];
-const B1 = BASE.concat(['archery', 'stable', 'blacksmith', 'market', 'tower', 'temple']);
-const B2 = B1.concat(['university', 'castle', 'siege']);
-const B3 = B2.concat(['academy', 'bank']);
-// walls and gates (from the Bronze Age): a one-tile wall piece, a small tower for corners / junctions / ends and the
-// gatehouse of a 3-wide gate; each is stretched to the game's wall dimensions (addGlbPiece)
-const WALLS = ['wallseg', 'wallpost', 'gatehouse'];
-// the pasture (an empty pen: the game's own sheep walk in it) in every age, the farm's middle building from the Bronze Age
-const FILES = { 0: BASE.concat(['pasture', 'temple']),   /* (2026-11-21: the temple opens in the Stone Age) */ 1: B1.concat(WALLS, ['pasture', 'farmmill']), 2: B2.concat(WALLS, ['pasture', 'farmmill']),
-  3: B3.concat(WALLS, ['pasture', 'farmmill']), 4: B3.concat(['factory'], WALLS, ['pasture', 'farmmill']) };
-// (2026-12-13, Turkish myth reskin: "binalarda da türk mitolojisini hissedelim") the generated models of these are
-// European half-timbered houses under slate roofs: they are drawn procedurally instead, as steppe camps of felt yurts,
-// tuğ standards and balbal stones (entities.js BUILD). Their files are no longer loaded. Remove a type from this set to
-// bring its generated model back. (Every era keeps at least one file, so eraSettled() still fires.)
-const STEPPE = new Set(['towncenter', 'house', 'barracks', 'storage', 'lumbercamp', 'minecamp', 'archery', 'stable', 'blacksmith',
-  'market', 'temple', 'university', 'castle', 'siege', 'academy', 'bank', 'factory']);
-// (owner 2026-12-16: "surları da taştan yapalım tahta sur beğenmedim") walls, gates and towers are drawn procedurally
-// in stone in every age (entities.js wallStyle) instead of the Bozkurt Age's palisade files below; ?sur=ahsap brings
-// the palisade back
-export const STONE_WALLS = (() => { try { return !/[?&]sur=ahsap\b/.test(location.search); } catch (e) { return true; } })();
-if (STONE_WALLS) for (const t of ['wallseg', 'wallpost', 'gatehouse', 'tower']) STEPPE.add(t);
-// (owner 2026-12-21, the first age's own models: "şu denemelik yaptığımız modelleri canlıya alsak") Ötüken's own
-// Creation Age camp (otuken-denemeler/cag1, Blender): the felt yurts and huts of the seven first-age buildings are
-// models in that age; the later ages keep the procedural steppe camps. Each file is made at the game's scale (its
-// footprint in the building's baseSize below, ground at y = 0, nothing under it): drawn as it is, not refitted.
+// (owner 2026-12-21, the first age's own models: "şu denemelik yaptığımız modelleri canlıya alsak"; then the same for
+// the later ages) Two kinds of files, both made at one scale, 1 game tile = .4444 file units:
+// OWN, the buildings on a plot: type -> the footprint (file units) that stands for the building's plot; brought to
+// footprint 1 on load with their own centre and ground, then scaled by the plot's size (addGlbBuilding).
 const OWN0 = { towncenter: 4, house: 2, barracks: 3, storage: 2, lumbercamp: 2, minecamp: 2, temple: 3 };
-const own0 = (era, type) => (era | 0) === 0 && Object.prototype.hasOwnProperty.call(OWN0, type);
-for (const k in FILES) FILES[k] = FILES[k].filter(t => !STEPPE.has(t) || own0(+k, t));// (2026-12-13, same reskin) walls, gates and towers keep the Bozkurt Age's wooden palisade models in the later ages too
-// (the later files are European stone castles with gothic gates): the steppe fortified itself with timber stakes.
-// The farm's middle building likewise keeps the Bozkurt Age's thatched granary (the later file is a Dutch windmill).
-// The era whose files a wall piece / tower of this era is drawn from (entities.js fits them by it).
-const PALISADE = { wallseg: 1, wallpost: 1, gatehouse: 1, tower: 1, farmmill: 1 };
+const OWN1 = { ...OWN0, archery: 3, stable: 3, blacksmith: 3, market: 3 };
+const OWN2 = { ...OWN1, university: 3, castle: 4, siege: 3, kazik: 2, otuken: 2.85, pasture: 3 };   // (the stake and the mound: their models are as wide as their 2 and 4 tile plots; the pen: the sheep walk in its middle)
+const OWN3 = { ...OWN2, academy: 3, bank: 3 };
+const OWN4 = { ...OWN3, factory: 4 };
+const OWN = { 0: OWN0, 1: OWN1, 2: OWN2, 3: OWN3, 4: OWN4 };
+// OWNT, the pieces drawn exactly as the file is, in tiles (addGlbOwn): walls, gates, towers and the yards whose size is
+// not a plot's
+const WALL_SET = ['tower', 'wallseg', 'wallhalf', 'wallpost', 'gatehouse'];
+const YARD_SET = ['dock', 'farmmill'];
+const LATE = new Set([...WALL_SET, ...YARD_SET]);
+const OWNT = { 1: new Set(WALL_SET), 2: LATE, 3: LATE, 4: LATE };
+const TILES = 2.25;   // tiles per file unit
+const NEW_MODELS = (() => { try { return !/[?&]yapi=eski\b/.test(location.search); } catch (e) { return true; } })();
+const on = (era) => (era | 0) === 0 || NEW_MODELS;
+const own = (era, type) => on(era) && Object.prototype.hasOwnProperty.call(OWN[era | 0] || {}, type);
+export const hasOwnT = (type, era) => NEW_MODELS && !!OWNT[era | 0] && OWNT[era | 0].has(type);
+// the files of each era. The pasture (an empty pen: the game's own sheep walk in it) of the first two ages and the
+// Bronze Age farm's middle building keep their earlier files (refitted on load, their grass base sunk)
+const LEGACY = { 0: ['pasture'], 1: ['pasture', 'farmmill'] };
+const FILES = {};
+for (const era of [0, 1, 2, 3, 4]) FILES[era] = [...(on(era) ? [...Object.keys(OWN[era]), ...(OWNT[era] || [])] : []), ...(LEGACY[era] || [])];
+// (kept for entities.js) walls are stone in every age; the era whose wall fit a piece of this era takes
+export const STONE_WALLS = true;
 export const wallEra = (era) => Math.min(era | 0, 1);
-const PIECE = { wallseg: 1, wallpost: 1, gatehouse: 1 };
-const LATE_ALIAS = { academy: 'university', bank: 'market', factory: 'siege' };   // (Kurultay, Hazine, Ergenekon Ocağı; see loadEra)
-// which horizontal axis of a piece's file runs along the wall line ('z': turned a quarter round on load);
-// default: the longer one (a gatehouse); per-file overrides where the piece is about as long as it is thick
-const RUN_Z = {};
+// blacksmith smoke, where detectChimneys picks a post or a roof ornament instead of the furnace (footprint-1 space)
+const CHIM = { 1: [-.193, .403, -.167], 3: [-.207, .546, -.173] };
 // (2026-11-20: the host's free monthly bandwidth ran out, the models were most of it) on the live site the models come
 // from jsDelivr, pinned to the asset commit (src/cdn.js ASSET_PIN); a file the CDN cannot give comes from the host.
+// VER: browsers keep assets for a day (server.js), and the later ages' files changed under their old names on 2026-12-22:
+// a player's kept copy drawn by the new code would be the wrong size. Raise it whenever a file changes under its name.
+const VER = '?v=20261222b';
 function loadGlb(rel, ok, fail) {
-  const urls = assetUrls('models/' + rel);
+  const urls = assetUrls('models/' + rel + (/^[1-4]\//.test(rel) ? VER : ''));
   if (urls.length < 2) { loader.load(urls[0], ok, undefined, fail); return; }
   loader.load(urls[0], ok, undefined, () => { cdnFailed(); loader.load(urls[1], ok, undefined, fail); });
 }
@@ -144,114 +139,29 @@ function plainGeo(mesh) {
   return g;
 }
 
-// one geometry per file: footprint centred on the origin, base on y = 0, longest side 1 (scaled at use);
-// wall pieces become a unit box with the wall line along x
+// one geometry per file, shaped by its kind (see OWN / OWNT); the others: footprint centred on the origin, base on
+// y = 0, longest side 1 (scaled at use)
 // (in three steps, each its own task through prepLater: copy, shape, team mask; done(result or null))
-function prepare(scene, piece, key, done) {
+function prepare(scene, key, done) {
   let mesh = null; scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });   // (the shrunk files hold one primitive)
   if (!mesh) return done(null);
   const geo = plainGeo(mesh), map = mesh.material && mesh.material.map;
   prepLater(() => {
-    try { prepShape(geo, piece, key); } catch (err) { console.warn('[glb] prepare failed', key, err); return done(null); }
+    try { prepShape(geo, key); } catch (err) { console.warn('[glb] prepare failed', key, err); return done(null); }
     prepLater(() => {
       try { done(prepMask(geo, map)); } catch (err) { console.warn('[glb] prepare failed', key, err); done(null); }
     }, true);
   }, true);
 }
-// a wall piece's file can stand a few degrees turned (the Middle Age gatehouse: its left tower sat a fifth of a tile in
-// front of the wall line and its right one behind it, owner 2026-11-18): turn it so its footprint's bounding box is the
-// smallest (its sides then run along the axes) before it is stretched to the wall's box
-function footArea(p, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-  for (let i = 0; i < p.length; i += 3) {
-    const x = p[i] * c + p[i + 2] * s, z = -p[i] * s + p[i + 2] * c;
-    if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z;
-  }
-  return (x1 - x0) * (z1 - z0);
-}
-function deskew(geo) {
-  const p = geo.attributes.position.array, D = Math.PI / 180;
-  let best = 0, bestA = footArea(p, 0);
-  for (let d = -15; d <= 15; d++) { const A = footArea(p, d * D); if (A < bestA - 1e-9) { bestA = A; best = d * D; } }
-  const c0 = best;
-  for (let d = -10; d <= 10; d++) { const a = c0 + d * .1 * D, A = footArea(p, a); if (A < bestA - 1e-9) { bestA = A; best = a; } }
-  if (Math.abs(best) > .3 * D) geo.rotateY(best);   // (a fraction of a degree: left as it is)
-  return best;
-}
-// shear a unit-box piece along axis a (by axis b) so its extent along a is the smallest, then fit it to the unit box again
-function unshear(geo, a, b) {
-  const p = geo.attributes.position.array;
-  const ext = (k) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < p.length; i += 3) { const v = p[i + a] - k * p[i + b]; if (v < lo) lo = v; if (v > hi) hi = v; } return hi - lo; };
-  let best = 0, bestE = ext(0);
-  for (let k = -.4; k <= .4001; k += .02) { const e = ext(k); if (e < bestE - 1e-9) { bestE = e; best = k; } }
-  const c0 = best;
-  for (let k = c0 - .02; k <= c0 + .0201; k += .002) { const e = ext(k); if (e < bestE - 1e-9) { bestE = e; best = k; } }
-  if (Math.abs(best) < .01) return;   // (square enough: left as it is)
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < p.length; i += 3) { const v = p[i + a] - best * p[i + b]; p[i + a] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
-  const s = 1 / (hi - lo || 1), m = (lo + hi) / 2;
-  for (let i = 0; i < p.length; i += 3) p[i + a] = (p[i + a] - m) * s;
-  geo.attributes.position.needsUpdate = true;
-}
-// a unit-box piece whose front (or back) edge runs at a slant along the line: fit a line to the edge of its feet
-// (lowest third, outer parts only: a gatehouse's towers, a wall's ends) and stretch the depth so that edge is straight
-function untaper(geo) {
-  const p = geo.attributes.position.array, NB = 20;
-  for (const sg of [1, -1]) {
-    const edge = new Array(NB).fill(-Infinity);
-    for (let i = 0; i < p.length; i += 3) {
-      if (p[i + 1] > .33 || Math.abs(p[i]) < .2) continue;
-      const b = Math.min(NB - 1, Math.max(0, Math.floor((p[i] + .5) * NB))), z = sg * p[i + 2];
-      if (z > edge[b]) edge[b] = z;
-    }
-    // least squares edge(x) = a + b x over the filled bins
-    let n = 0, sx = 0, sz = 0, sxx = 0, sxz = 0;
-    for (let b = 0; b < NB; b++) { if (!(edge[b] > .1)) continue; const x = (b + .5) / NB - .5, z = edge[b]; n++; sx += x; sz += z; sxx += x * x; sxz += x * z; }
-    if (n < 4) continue;
-    const den = n * sxx - sx * sx; if (Math.abs(den) < 1e-9) continue;
-    const bb = (n * sxz - sx * sz) / den, aa = (sz - bb * sx) / n;
-    if (Math.abs(bb) * .5 < .015) continue;   // (the edge is level within ~1.5 %: left as it is)
-    for (let i = 0; i < p.length; i += 3) {
-      const z = sg * p[i + 2]; if (z <= 0) continue;
-      const L = aa + bb * p[i], f = Math.min(1.4, Math.max(.7, .5 / (L > .05 ? L : .05)));
-      p[i + 2] = sg * z * f;
-    }
-  }
-  // fit the box again
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 2; i < p.length; i += 3) { if (p[i] < lo) lo = p[i]; if (p[i] > hi) hi = p[i]; }
-  const s = 1 / (hi - lo || 1), m = (lo + hi) / 2;
-  for (let i = 2; i < p.length; i += 3) p[i] = (p[i] - m) * s;
-  geo.attributes.position.needsUpdate = true;
-}
-function prepShape(geo, piece, key) {
-  // (gatehouses from the Middle Age on only: the Bronze Age gate and every wall piece were fine as they were, owner)
-  const square = piece && /^[2-9]\|gatehouse$/.test(key);
-  const [e0, t0] = key.split('|');
-  if (own0(+e0, t0)) {   // (made at the game's scale: only brought to footprint 1, its own centre and ground kept)
-    const k = 1 / OWN0[t0];
-    geo.scale(k, k, k); geo.computeVertexNormals(); geo.computeBoundingBox();
-    return;
-  }
-  if (square) deskew(geo);
-  geo.computeBoundingBox();
-  const b = geo.boundingBox, side = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) || 1;
-  geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
-  geo.scale(1 / side, 1 / side, 1 / side);
-  if (piece) {
+function prepShape(geo, key) {
+  const [era, type] = key.split('|');   // (sea files: 's|name', neither kind)
+  if (hasOwnT(type, era)) geo.scale(TILES, TILES, TILES);   // (no centring or turning: the file's origin is its place)
+  else if (own(era, type)) { const k = 1 / OWN[era][type]; geo.scale(k, k, k); }
+  else {
     geo.computeBoundingBox();
-    const bb = geo.boundingBox, runZ = key in RUN_Z ? RUN_Z[key] : (bb.max.z - bb.min.z) > (bb.max.x - bb.min.x);
-    if (runZ) geo.rotateY(Math.PI / 2);
-    geo.computeBoundingBox();
-    const q = geo.boundingBox;
-    geo.scale(1 / (q.max.x - q.min.x || 1), 1 / (q.max.y - q.min.y || 1), 1 / (q.max.z - q.min.z || 1));
-    // (and slanted: the Middle Age gatehouse's front stood ~.2 tiles to the side of its back, a parallelogram no turn
-    //  straightens, owner 2026-11-18: one tower stood proud of the wall, the other left a gap. Shear it square)
-    if (square) { unshear(geo, 0, 2); unshear(geo, 2, 0); }
-    // (and tapered: the Gunpowder Age gatehouse's right tower is shallower than its left one, so it sat behind the
-    //  wall face while the left one stood proud. Its feet's front and back edges are each stretched to a straight line)
-    if (square) untaper(geo);
+    const b = geo.boundingBox, side = Math.max(b.max.x - b.min.x, b.max.z - b.min.z) || 1;
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+    geo.scale(1 / side, 1 / side, 1 / side);
   }
   geo.computeVertexNormals();   // non-indexed: flat normals per face
   geo.computeBoundingBox();
@@ -359,7 +269,7 @@ export function glbWarmColors(cols) {
   warmCols = [...new Set((cols || []).map(c => c & 0xffffff))];
   for (const [key, r] of GEO) queueWarm(key, r);
 }
-export function glbWarm(renderer) {
+export function glbWarm(renderer, fog = null) {
   const it = WARM_Q.shift();
   if (!it || !renderer) return;
   const r = it.r;
@@ -369,6 +279,7 @@ export function glbWarm(renderer) {
     warmScene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1), sun, sun.target);
     warmStd = new THREE.MeshStandardMaterial({ roughness: .9, metalness: 0 });
   }
+  warmScene.fog = fog;   // (perf 2026-12-22: without the game's fog this compiled a program the game never uses)
   let geo = r.geo, mat = VC_MAT;
   if (it.col != null && GEO.has(it.key)) {
     const L = look(it.key, it.col);
@@ -402,20 +313,18 @@ export function loadEra(era, pre) {
     if (menuAge >= 0) menuLater();
     else if (WANTED.has(era)) setTimeout(() => { if (menuAge < 0) loadEra(era + 1, true); else menuLater(); }, 1500);
   };
+  if (!left) return settle();   // (?yapi=eski: an age with no files is settled at once, or it would be waited for)
   for (const type of FILES[era]) {
-    // (2026-12-13, Turkish myth: no gunpowder or industry) the last two ages draw the Ergenekon Age (era 2) models; the
-    // three buildings that only those ages have take the look of an era-2 building of the same kind
-    const srcEra = PALISADE[type] ? wallEra(era) : era >= 3 ? 2 : era, srcType = era >= 3 ? (LATE_ALIAS[type] || type) : type;
-    loadGlb(srcEra + '/' + srcType + '.glb', (gltf) => prepLater(() => {
+    const key = era + '|' + type;
+    loadGlb(era + '/' + type + '.glb', (gltf) => prepLater(() => {
       const fin = (r) => {
         if (r) {
-          const key = era + '|' + type;
-          if (srcType === 'blacksmith') r.chim = detectChimneys(r.geo);
+          if (type === 'blacksmith') r.chim = CHIM[era] || detectChimneys(r.geo);
           GEO.set(key, r); version++; queueWarm(key, r);
         }
         settle();
       };
-      try { prepare(gltf.scene, PIECE[type], srcEra + '|' + type, fin); }   // (shaped as the file's own era: see prepShape)
+      try { prepare(gltf.scene, key, fin); }
       catch (err) { console.warn('[glb] prepare failed', era, type, err); settle(); }
     }), (err) => { console.warn('[glb] load failed', era, type, err && err.message); settle(); });
   }
@@ -515,7 +424,9 @@ export function addGlbBuilding(body, type, era, size, color, fit = .96, height =
   if (even === 'exact' && height) { m0y = height / mh; mh = height; }   // (exact: stretched or squashed to the height, width kept)
   else if (even && height && mh > height) { k *= height / mh; mh = height; }   // (even: a taller model shrinks whole to the height)
   m.scale.set(k, m0y ? k * m0y : height > mh ? k * height / mh : k, k);
-  m.position.y = own0(era, type) ? 0 : -.14;   // (owner 2026-12-11: the model's own grass base ringed it in green on the soil; it sinks under the ground)
+  // (own models stand on y = 0. Owner 2026-12-11: the earlier files' grass base ringed them in green on the soil; it
+  // sinks under the ground)
+  m.position.y = own(era, type) ? 0 : -.14;
   m.castShadow = true; m.receiveShadow = true; m.userData.glb = true;   // (shared geometry: bake() keeps it as is)
   body.add(m);
   return Math.max(mh, height);
@@ -528,7 +439,20 @@ export function glbChimneys(type, era, size, fit = .96) {
   return out;
 }
 
-// one wall piece (unit box from prepare) stretched to w (along the line) x h x d, centred at (x, z), turned by rot
+// an OWNT model, as large as its file (in tiles), its own origin at (x, y, z) turned by rot; returns its height in
+// tiles (0: not loaded)
+export function addGlbOwn(body, type, era, color, x = 0, z = 0, rot = 0, y = 0) {
+  const key = (era | 0) + '|' + type;
+  if (!hasOwnT(type, era) || !GEO.has(key)) return 0;
+  const L = look(key, color), m = new THREE.Mesh(L.geo, L.mat);
+  m.position.set(x, y, z); m.rotation.y = rot;
+  m.castShadow = true; m.receiveShadow = true; m.userData.glb = true;
+  body.add(m);
+  return GEO.get(key).geo.boundingBox.max.y;
+}
+
+// (kept for entities.js's earlier wall layout: a unit box stretched to w (along the line) x h x d, centred at (x, z),
+// turned by rot. The wall files of every age are OWNT models now, drawn with addGlbOwn)
 export function addGlbPiece(body, type, era, color, w, h, d, x, z, rot) {
   const key = (era | 0) + '|' + type;
   if (!GEO.has(key)) return false;
@@ -648,7 +572,7 @@ export function loadSea() {
   for (const name of SEA_FILES) {
     loadGlb('sea/' + name + '.glb', (gltf) => prepLater(() => {
       try {
-        prepare(gltf.scene, false, 's|' + name, (r) => {
+        prepare(gltf.scene, 's|' + name, (r) => {
           if (!r) return;
           const g = r.geo; g.computeBoundingBox();
           const b = g.boundingBox;

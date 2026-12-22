@@ -11,12 +11,14 @@ class Draw {
     this.sources = [];
     this.versions = [];
     this.n = this.used = 0;
+    this.from = 0;   // (perf 2026-12-22) the instances before this one are already on the GPU as they are
     this.mesh = null;
   }
   add(src) {
     const i = this.used++, v = this.versions;
     const matrix = src.instanceMatrix.version, color = src.instanceColor?.version;
     if (this.sources[i] !== src || v[3*i] !== matrix || v[3*i+1] !== color || v[3*i+2] !== src.count) {
+      if (!this.dirty) this.from = this.n;
       this.sources[i] = src;
       v[3*i] = matrix; v[3*i+1] = color; v[3*i+2] = src.count;
       this.dirty = true;
@@ -25,7 +27,7 @@ class Draw {
   }
   flush() {
     const n = this.n, list = this.sources;
-    if (this.used !== list.length) { list.length = this.used; this.dirty = true; }
+    if (this.used !== list.length) { list.length = this.used; if (!this.dirty) this.from = n; this.dirty = true; }
     this.n = this.used = 0;
     let m = this.mesh;
     if (!n) { if (m) m.visible = false; return; }
@@ -48,21 +50,30 @@ class Draw {
         m.onAfterRender = () => { m.count = this.count; };
       }
       this.parent.add(m);
-      this.dirty = true;
+      this.dirty = true; this.from = 0;
     }
     m.visible = true;
     if (!this.dirty) return;
     this.dirty = false;
     let offset = 0;
+    const from = this.from;
     for (const src of list) {
+      if (offset + src.count <= from) { offset += src.count; continue; }
       m.instanceMatrix.array.set(src.instanceMatrix.array.subarray(0, src.count * 16), offset * 16);
       if (m.instanceColor) m.instanceColor.array.set(src.instanceColor.array.subarray(0, src.count * 3), offset * 3);
       offset += src.count;
     }
     this.count = m.count = n;
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    // (the whole buffer, twice as big as what it holds, went to the GPU on every frame the camera moved)
+    if (n > from) { upload(m.instanceMatrix, from, n); if (m.instanceColor) upload(m.instanceColor, from, n); }
   }
+}
+
+// items lo .. hi of an attribute have changed. Ranges of earlier frames that were not drawn yet stay queued.
+function upload(attr, lo, hi) {
+  if (attr.updateRanges.length > 7) { attr.clearUpdateRanges(); lo = 0; }
+  attr.addUpdateRange(lo * attr.itemSize, (hi - lo) * attr.itemSize);
+  attr.needsUpdate = true;
 }
 
 function frontToBack(a, b) { return a.depth - b.depth || a.id - b.id; }
@@ -108,7 +119,9 @@ export class WorldBatches {
           this.draws.set(src.geometry, pair);
         }
         if (main && cam.intersectsSphere(sphere)) {
-          src.depth = this.point.copy(sphere.center).applyMatrix4(projection).z;
+          // (front to back only roughly, in steps of 12 tiles: an exact order changed, and was sent again, every frame of a pan)
+          const e = projection.elements, c = sphere.center;
+          src.depth = Math.round((e[3] * c.x + e[7] * c.y + e[11] * c.z + e[15]) / 12);
           list.push(src);
         }
         if (shadow && src.castShadow && sun.intersectsSphere(sphere)) pair.shadow.add(src);

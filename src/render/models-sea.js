@@ -250,8 +250,14 @@ const hash = (n) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - M
 function herdAnim(herd, dt, t) {
   for (let i = 0; i < herd.length; i++) {
     const h = herd[i], u = h.userData, P = u.P, hl = P.hl;
+    if (u.stay) {   // (a later age's stable: each keeps its place in the pen or its stall)
+      u.mode = !u.stall && Math.sin(t * .35 + i * 2) > -.3 ? 'graze' : 'idle';
+      P.hhead.rotation.x += ((u.mode === 'graze' ? P.graze || .85 : Math.sin(t * .7 + i) * .1) - P.hhead.rotation.x) * Math.min(1, dt * 1.5);
+      continue;
+    }
     const dx = u.tx - h.position.x, dz = u.tz - h.position.z, d = Math.sqrt(dx * dx + dz * dz);
     let dr = Math.atan2(dx, dz) - h.rotation.y; while (dr > PI) dr -= PI * 2; while (dr < -PI) dr += PI * 2;
+    u.mode = d > .03 ? 'walk' : Math.sin(t * .35 + i * 2) > -.3 ? 'graze' : 'idle';   // (what the steppe horse does: horse-batch.js)
     if (d > .03) {
       h.rotation.y += dr * Math.min(1, dt * 2.5);
       const st = Math.abs(dr) < .5 ? Math.min(d, dt * .26) : 0;   // (turns on the spot first, then walks)

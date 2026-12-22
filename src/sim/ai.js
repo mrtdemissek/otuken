@@ -615,7 +615,7 @@ export class AIController {
     const hx = c.home.x, hz = c.home.z, R2 = 70 * 70;
     for (const e of g.entities.values()) {
       if (e.kind !== 'resource' || e.dead || !(e.amount > 0) || !idx[e.type]) continue;
-      if (!this.explored(e.x, e.z) || d2(e.x, e.z, hx, hz) > R2) continue;
+      if (d2(e.x, e.z, hx, hz) > R2 || !this.explored(e.x, e.z)) continue;   // (the cheap test first: most of the map's trees are far)
       idx[e.type].push(e);
     }
     // distance of each candidate to our nearest drop-off of its kind

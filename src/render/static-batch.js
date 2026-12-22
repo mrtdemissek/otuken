@@ -214,9 +214,11 @@ class StaticView {
     this.projection = new THREE.Matrix4();
     this.draws = new Map();
     this.hidden = [];
+    this.jobs = null;
     this.dirty = true;
   }
   clear(dispose = true) {
+    this.jobs = null;
     for (const m of this.hidden) m.visible = true;
     this.hidden.length = 0;
     for (const { mesh, sources } of this.draws.values()) {
@@ -227,6 +229,7 @@ class StaticView {
   }
   update(macros, now, fr, projection) {
     const moved = !fr || !projection || !projection.equals(this.projection);
+    if (this.jobs && !this.dirty && !moved) { this.step(); return; }
     if (this.dirty || moved) {
       const active = this.buildAt === Infinity;
       if (active) this.clear(false);
@@ -263,6 +266,7 @@ class StaticView {
     const previous = this.draws;
     this.draws = new Map();
     let remaining = 16 * 1024 * 1024;
+    this.jobs = [];
     for (const group of groups.values()) {
       if (!group || group.sources.length < 2) continue;
       const sources = group.sources;
@@ -270,7 +274,7 @@ class StaticView {
       const first = sources[0], attrs = first.geometry.attributes;
       let bytes = 0;
       for (const m of sources) for (const k in attrs) bytes += m.geometry.attributes[k].array.byteLength;
-      if (bytes > remaining) continue;
+      if (bytes > remaining || bytes > 3 * 1024 * 1024) continue;
       remaining -= bytes;
       // A new resource or building may invalidate just one material.
       // Reuse the other buffers only if the complete sorted list matches.
@@ -280,6 +284,19 @@ class StaticView {
         this.show(old);
         continue;
       }
+      this.jobs.push({ sources, attrs, bytes });
+    }
+    for (const { mesh } of previous.values()) mesh.geometry.dispose();
+    this.jobs.sort((a, b) => a.bytes / a.sources.length - b.bytes / b.sources.length);
+  }
+  // (perf 2026-12-22) one material a frame: all of them in one go (up to 16 MB) froze the game for a moment each time
+  // the camera came to rest. Until its turn comes a material is drawn by its chunks, as while the camera moves.
+  step() {
+    let left = 1.5 * 1024 * 1024;
+    while (this.jobs.length) {
+      if (left < 1.5 * 1024 * 1024 && this.jobs[0].bytes > left) return;
+      const { sources, attrs, bytes } = this.jobs.shift(), first = sources[0];
+      left -= bytes;
       const geo = new THREE.BufferGeometry();
       for (const k in attrs) {
         const a = attrs[k];
@@ -298,7 +315,7 @@ class StaticView {
       mesh.receiveShadow = first.receiveShadow;
       this.show({ mesh, sources });
     }
-    for (const { mesh } of previous.values()) mesh.geometry.dispose();
+    this.jobs = null;
   }
   show(draw) {
     for (const m of draw.sources) { m.visible = false; this.hidden.push(m); }
@@ -572,7 +589,9 @@ export class StaticBatches {
     let combined = false;
     for (const mc of this.macros.values()) {
       if (mc.dirty) {
-        mc.combineAt = this._now + SETTLE;
+        // (perf 2026-12-22: 3 s. While something in the macro keeps changing, a rock being mined or a wall being shot at,
+        //  its shadow casters were copied together and sent again, up to 4 MB, after every change)
+        mc.combineAt = this._now + (mc.combined ? 3 : SETTLE);
         mc.dirty = false;
         _box.makeEmpty();
         for (const m of mc.meshes) {
@@ -588,7 +607,7 @@ export class StaticBatches {
       if (!camFr) { mc.group.visible = true; continue; }
       mc.group.visible = mc.sphere.radius > 0 && (camFr.intersectsSphere(mc.sphere) || (shFr ? shFr.intersectsSphere(mc.sphere) : false));
       if (!combined && shFr && this._now >= mc.combineAt && shFr.intersectsSphere(mc.sphere)) {
-        combineCasters(mc);
+        combineCasters(mc); mc.combined = true;
         this.view.dirty = true;
         mc.combineAt = Infinity;
         combined = true;

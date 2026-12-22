@@ -92,7 +92,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0d13; col
 .stats span b { color: var(--gold); font-weight: 600; }
 /* named unit numbers (owner 2026-12-18 "ordu istatistikleri daha net olsun"): icon, name, value, what research added */
 .scs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 6px; width: 100%; }
-.scs.tip { margin: 7px 0; min-width: 300px; }
+.scs.tip { margin: 7px 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }   /* two a row: a third column ran out of the tooltip's box (owner 2026-12-22) */
+.tooltip:has(.scs) { width: 290px; }
 /* a narrow selection panel (a 1280 wide window): the name and the number keep their room, the icon, the unit and the full health (it stands in the line above) go */
 .selpanel .scs { container-type: inline-size; }
 @container (max-width: 270px) { .selpanel .scs .sc { grid-template-columns: minmax(0, 1fr); padding: 3px 5px; } .selpanel .scs .sc .gi, .selpanel .scs .sc b i { display: none; } .selpanel .scs .sc b { font-size: 14px; } }
