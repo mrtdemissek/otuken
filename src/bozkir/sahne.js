@@ -10,6 +10,7 @@ import { yukleyici } from './yukle.js';
 import { modelAl } from './model.js';
 import { dagAl } from './dag.js';
 import { ocakKur } from './ocak.js';
+import { bayrakKur, yuzBoya } from './bayrak.js';
 import { atlariKur, kartallariKur, yolZ } from './can.js';
 
 const V3 = THREE.Vector3, C = h => new THREE.Color(h), { lerp, clamp, smoothstep: ss } = THREE.MathUtils;
@@ -155,7 +156,8 @@ async function kur(kap, sec, Y, isler, birak) {
   for (const m of [er, kiz, yaz]) sisli(m.mat);
   const balbal = tas(er, 0, 0, 1, -.16); balbal.position.y = .0;
   const yazT = tas(yaz, 1.72, -.35, .84, -.34, -.05, -.035);
-  tas(kiz, 3.35, -2.3, .66, -.42, .02, .05); tas(kiz, 4.5, -4.2, .64, -.3, -.04, -.07); tas(kiz, 5.5, -6.2, .68, -.5, .03, .03); tas(kiz, -2.7, -4.6, .5, .35, .02, -.12);
+  const boyali = yuzBoya(kiz.mat, { sisli, gurultu: GURULTU });
+  tas(kiz, 3.35, -2.3, .66, -.42, .02, .05).material = boyali; tas(kiz, 4.5, -4.2, .64, -.3, -.04, -.07); tas(kiz, 5.5, -6.2, .68, -.5, .03, .03); tas(kiz, -2.7, -4.6, .5, .35, .02, -.12);
   { // dağınık taşlar ve ocak çevresi
     const g = mergeVertices(new THREE.IcosahedronGeometry(1, 4).deleteAttribute('normal').deleteAttribute('uv')), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new V3().fromBufferAttribute(p, i), k = .72 + .5 * nfbm(v.x * 1.4 + 4, v.y * 1.4 + v.z * 1.7 + 8, 3); p.setXYZ(i, v.x * k, v.y * k * .72, v.z * k); } g.computeVertexNormals();
     const L = [];
@@ -165,16 +167,14 @@ async function kur(kap, sec, Y, isler, birak) {
   }
   await ocakKur({ Y, s, sisli, U, yer: ocakY, yuk, GURULTU }); await Y.nefes();
 
-  // ---- tuğ: at kılı, gök mavisi bez ----
+  // ---- sancak: altın başlı direkte dalgalanan gök bayrak ----
   const tug = new THREE.Group(); {
     const ah = sisli(new THREE.MeshStandardMaterial({ color: 0x4a3322, roughness: .9 })), al = sisli(new THREE.MeshStandardMaterial({ color: 0xc89a48, roughness: .42, metalness: 1 }));
     const k = new THREE.Mesh(new THREE.CylinderGeometry(.026, .038, 4.3, 8), ah); k.position.y = 1.95; tug.add(k); for (const [y, a, b] of [[3.62, .07, .05], [3.76, .1, .04], [4.05, .05, .03]]) { const t = new THREE.Mesh(new THREE.SphereGeometry(a, 14, 10), al); t.scale.y = b / a; t.position.y = y; tug.add(t); }
     const hl = new THREE.Mesh(new THREE.TorusGeometry(.11, .016, 8, 24, Math.PI * 1.35), al); hl.position.y = 4.22; hl.rotation.z = -Math.PI * .675 - Math.PI / 2 + Math.PI; tug.add(hl);
-    const n = 260, seg = 7, P = [], A = [], I = [], K = []; for (let i = 0; i < n; i++) { const a = R(6.283), rr = R(.02, .1), L = R(.75, 1.2), f = R(1), q = P.length / 3; for (let j = 0; j <= seg; j++) for (const t of [-1, 1]) { P.push(Math.cos(a) * rr + t * .006 * (1 - j / seg * .7), 0, Math.sin(a) * rr); A.push(j / seg, L, a, f); K.push(f); if (j && t > 0) { const w = q + j * 2; I.push(w - 2, w - 1, w, w - 1, w + 1, w); } } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('b', new THREE.Float32BufferAttribute(A, 4)); g.setIndex(I);
-    const kil = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: 2, uniforms: U, vertexShader: `attribute vec4 b;uniform float uT,uRuz;varying float vt,vf;varying vec3 vW;void main(){vt=b.x;vf=b.w;vec3 p=position;float t=b.x;float r=(.55+.35*sin(uT*.7)+.2*sin(uT*1.9+b.w*3.))*uRuz;p.y-=b.y*t*(1.-.16*r*t);p.xz+=vec2(cos(b.z),sin(b.z))*.10*sin(t*2.6)*(1.-r*.3);p.x+=b.y*(.5*r*t*t+.05*sin(uT*4.2-t*5.+b.w*5.)*t);p.z+=.07*sin(uT*3.3-t*4.+b.w*7.)*t;vec4 w=modelMatrix*vec4(p,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `varying float vt,vf;varying vec3 vW;uniform vec3 uAna;${SIS}void main(){vec3 c=mix(vec3(.05,.032,.022),vec3(.20,.125,.07),vf*.7+vt*.3)*(.25+uAna*.42);gl_FragColor=vec4(sisle(c,vW),1.);}` })); kil.position.y = 3.6; kil.frustumCulled = false; tug.add(kil);
-    const bez = (y, L, faz, renk) => { const G = new THREE.PlaneGeometry(1, 1, 22, 3); G.translate(.5, 0, 0); const M = new THREE.Mesh(G, new THREE.ShaderMaterial({ side: 2, uniforms: { ...U, uL: { value: L }, uF: { value: faz }, uC: { value: C(renk) } }, vertexShader: `uniform float uT,uL,uF,uRuz;varying vec3 vW;varying vec2 vu;varying float vg;void main(){vu=uv;float t=uv.x;vec3 p;float d=sin(uT*3.6-t*6.5+uF)*.11*t+sin(uT*6.1-t*11.+uF*2.)*.035*t;p.x=t*uL*(.9-.1*sin(uT*.7+uF));p.y=(uv.y-.5)*(.095-.03*t)-t*t*uL*(.42-.24*sin(uT*.8+uF)*uRuz)+d*.35;p.z=d;vg=cos(uT*3.6-t*6.5+uF)*t;vec4 w=modelMatrix*vec4(p,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `varying vec3 vW;varying vec2 vu;varying float vg;uniform vec3 uC,uAna;${GURULTU}${SIS}void main(){if(vu.x>.95+.05*sin(vu.y*24.))discard;vec3 c=uC*(.28+uAna*.42)*(.85+.4*vg)*(.8+.35*g1(vu*vec2(160.,22.)));gl_FragColor=vec4(sisle(c,vW),1.);}` })); M.position.y = y; M.frustumCulled = false; tug.add(M); };
-    bez(2.5, .95, 0, 0x3f7391); bez(2.38, .7, 2, 0xb9ad93); bez(2.28, .85, 4, 0x3f7391);
+    for (let i = 0; i < 1040; i++) R();   // eski at kılının zarları: otların ve taşların dizilişi değişmesin
+    const bay = bayrakKur({ sisli, gurultu: GURULTU, en: 1.41, boy: .94, hafif }); bay.position.set(.045, 3.03, 0); tug.add(bay);
+    for (const y of [3.485, 2.575]) { const t = new THREE.Mesh(new THREE.TorusGeometry(.042, .011, 6, 16), al); t.position.set(.012, y, 0); t.rotation.x = Math.PI / 2; tug.add(t); }
     tug.traverse(o => { if (o.isMesh && o.material.isMeshStandardMaterial) o.castShadow = true; }); tug.scale.setScalar(.76); tug.position.set(1.5, yuk(1.5, -2.1), -2.1); tug.rotation.z = -.035; s.add(tug);
   }
 
@@ -234,7 +234,7 @@ async function kur(kap, sec, Y, isler, birak) {
     U.uGun.value.copy(v.gYon).normalize(); U.uSis.value.copy(v.sis); U.uSisG.value.copy(v.sisG); U.uSisY.value = v.sisY; U.uAna.value.copy(v.ana).multiplyScalar(v.anaG / 4.6); U.uAtes.value = v.ates; U.uVk.value.copy(v.vk); U.uDagSis.value = v.dagSis; agacM.uniforms.uAI.value.copy(v.agacI);
     gU.uUst.value.copy(v.ust); gU.uOrta.value.copy(v.orta); gU.uUfuk.value.copy(v.ufuk); gU.uGunR.value.copy(v.gunes); gU.uBA.value.copy(v.bulutA); gU.uBK.value.copy(v.bulutK); gU.uB.value = v.bulut; gU.uYil.value = v.yildiz; gU.uAy.value = v.ay;
     ana.color.copy(v.ana); ana.intensity = v.anaG; ana.position.copy(v.anaYer).multiplyScalar(1.7); dolgu.color.copy(v.dolgu); dolgu.groundColor.copy(v.yer); dolgu.intensity = v.dolguG; arka.color.copy(v.arka); arka.intensity = v.arkaG; arka.position.copy(v.gYon).multiplyScalar(10).setY(4.5);
-    for (const m of otlar) { m.uniforms.uA.value.copy(v.otA); m.uniforms.uBt.value.copy(v.otB); m.uniforms.uI.value = v.otI; } for (const m of sisler) m.uniforms.uG2.value = v.sislik; isinM.uniforms.uC.value.copy(v.gunes); r.toneMappingExposure = v.poz; for (const m of [er, kiz, yaz]) m.mat.envMapIntensity = v.cevre; r.shadowMap.needsUpdate = true;
+    for (const m of otlar) { m.uniforms.uA.value.copy(v.otA); m.uniforms.uBt.value.copy(v.otB); m.uniforms.uI.value = v.otI; } for (const m of sisler) m.uniforms.uG2.value = v.sislik; isinM.uniforms.uC.value.copy(v.gunes); r.toneMappingExposure = v.poz; for (const m of [er, kiz, yaz, { mat: boyali }]) m.mat.envMapIntensity = v.cevre; r.shadowMap.needsUpdate = true;
   };
   const cevreAl = ad => { if (!cevre[ad]) { uygula(VAKIT[ad]); const a = r.toneMapping; r.toneMapping = 0; gokS.add(gok); cevre[ad] = pm.fromScene(gokS, .02, .1, 2000); s.add(gok); r.toneMapping = a; uygula(son); } return cevre[ad].texture; };
   // bir vaktin dağ dokusu ile göğü; bir kez hazırlanır
