@@ -171,8 +171,9 @@ export class ArmyPanels {
       row.classList.toggle('stuck', a.stuck && a.next === 0);
       const all = a.n > 1 ? tr('hepsi {0}', fmtTime(a.all)) : '';
       if (row._all.textContent !== all) row._all.textContent = all;
-      const w = Math.round(a.nextF * 1000) / 10 + '%';
-      if (row._bar.style.width !== w) row._bar.style.width = w;
+      // (scaled, not sized: a width transition laid the page out again on every frame while anything was in production)
+      const w = 'scaleX(' + Math.round(a.nextF * 1000) / 1000 + ')';
+      if (row._bw !== w) row._bar.style.transform = row._bw = w;
     }
   }
   // the bottom panels (selection + command card) reach under the production panel on narrower screens: lift it above
