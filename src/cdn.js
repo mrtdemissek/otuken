@@ -37,6 +37,12 @@ export function assetUrls(rel) {
 }
 // a CDN load failed (the caller then tries the host)
 export function cdnFailed() { fails++; }
+// an <img> takes one address only (ico(), the banner): when the CDN cannot give it, point it at this host's copy
+if (USE_CDN && typeof document !== 'undefined') document.addEventListener('error', (e) => {
+  const t = e.target;
+  if (!t || t.tagName !== 'IMG' || !String(t.src).startsWith(CDN_ASSETS)) return;
+  cdnFailed(); t.src = HOST_ASSETS + t.src.slice(CDN_ASSETS.length);
+}, true);
 
 // fetch() of assets/<rel>: the CDN first, then the host. `hostInit` (default: `init`) is used for the host request.
 export async function fetchAsset(rel, init, hostInit = init) {
