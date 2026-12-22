@@ -291,29 +291,32 @@ function warmWanted(it) {
   if (a < 0) return false;
   return Number.isNaN(era) || (era >= (a >> 3) && era <= (a & 7) + 1);   // (ships, 's|name': no era)
 }
-function sweepPastEras() {
+function sweepPastEras(scene) {
+  // (a past age can still be on screen: stone towers and wall pieces, a building last seen in the fog; its texture stays)
+  const used = new Set();
+  if (scene) scene.traverse(o => { if (o.material && o.material.map) used.add(o.material.map); });
   for (const [k, m] of MATS) {
     const [e, type, c] = k.split('|'), key = e + '|' + type, base = GEO.get(key), col = +c;
     if (!base || Number.isNaN(+e) || !m.map) continue;
     const own = m.map !== base.map, a = warmAges(own ? col : null);
-    if (a < 0 || +e >= (a >> 3)) continue;
+    if (a < 0 || +e >= (a >> 3) || used.has(m.map)) continue;
     m.map.dispose();
     const wk = base.blue ? key + '|' + col : key + '|n';
     if (WARMED.has(wk) && !WARM_Q.some(j => j.key === key && (!base.blue || j.col === col))) WARM_Q.push({ key, r: base, col });
   }
 }
-function nextWarm() {
+function nextWarm(scene) {
   if (!warmWho) return WARM_Q.shift();
   let sig = 0; for (let i = 0; i < warmWho.length; i++) sig = sig * 5 + (warmWho[i].p.age | 0);
   if (sig !== warmSig) { if (warmSig >= 0) sweepIn = SWEEP_AFTER; warmSig = sig; warmLen = -1; }
-  if (sweepIn > 0 && --sweepIn === 0) sweepPastEras();
+  if (sweepIn > 0 && --sweepIn === 0) sweepPastEras(scene);
   if (WARM_Q.length === warmLen) return null;   // (nothing new, no age moved: the rest still has to wait)
   for (let i = 0; i < WARM_Q.length; i++) if (warmWanted(WARM_Q[i])) return WARM_Q.splice(i, 1)[0];
   warmLen = WARM_Q.length;
   return null;
 }
-export function glbWarm(renderer, fog = null) {
-  const it = nextWarm();
+export function glbWarm(renderer, fog = null, scene = null) {
+  const it = nextWarm(scene);
   if (!it || !renderer) return;
   const r = it.r;
   if (!warmScene) {

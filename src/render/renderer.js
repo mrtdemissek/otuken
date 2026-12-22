@@ -2237,7 +2237,7 @@ export class Renderer {
     // (a resolution change clears the canvas: it happens right before drawing, so no frame is left black)
     this._adaptResolution();
     this._drawFowSoft();
-    try { glbWarm(this.renderer, this.scene.fog); } catch (err) { /* warming is only a head start */ }
+    try { glbWarm(this.renderer, this.scene.fog, this.scene); } catch (err) { /* warming is only a head start */ }
     try {
       this.shake.draw(this.camera, this._c.dist, () => this.renderer.render(this.scene, this.camera));
     } catch (err) {
