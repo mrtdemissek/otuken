@@ -31,4 +31,7 @@ ok(/export (async )?function sahneKur/.test(read('src/bozkir/sahne.js')) && /kap
 // the scene must not reach into the game, nor the game's first load into the scene
 for (const f of readdirSync(P('src/bozkir'))) ok(![...read('src/bozkir/' + f).matchAll(/from '(\.[^']+)'/g)].some((m) => m[1].startsWith('..')), 'src/bozkir/' + f + ' imports nothing of the game');
 ok(!/modulepreload[^\n]*bozkir|PRE\w* = '[^']*bozkir/.test(read('index.html')), 'the scene is not in the first load');
+// live 2026-12-23: menu3.css closes the children of .m3-body to the pointer, so no button of the new column could be clicked
+const open = read('src/ui/steppe.css').split('}').filter((r) => /pointer-events:\s*auto/.test(r)).join(' ');
+for (const c of ['.m4-nav', '.m4-low', '.m4-chat']) ok(open.includes('#ui .m4 ' + c), c + ' takes clicks again');
 console.log(bad ? bad + ' FAILED' : 'ALL OK'); process.exit(bad ? 1 : 0);

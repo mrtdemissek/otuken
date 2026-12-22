@@ -117,3 +117,5 @@ body:has(#bozkir) .menu:not(.hidden) > .acc-gate { left: 0; }
 }
 body:has(#bozkir) #ui .gate-tag { color: #cfc3a5; } body:has(.menu:not(.hidden) > .acc-gate) .bz-shade { background: linear-gradient(90deg, rgba(5,9,18,.84) 0, rgba(5,9,18,.66) 38%, rgba(5,9,18,0) 62%), radial-gradient(120% 105% at 60% 46%, rgba(4,7,14,0) 52%, rgba(4,7,14,.6) 100%); }
 body:not(:has(#bozkir)) .m4-low { display: none; }
+/* menu3.css closes every child of .m3-body to the pointer (`.m3-body > *`); the new column and hour switch open it again */
+#ui .m4 .m4-nav, #ui .m4 .m4-low, #ui .m4 .m4-chat { pointer-events: auto; }
