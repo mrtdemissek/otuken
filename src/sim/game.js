@@ -3180,7 +3180,7 @@ export class Game {
     const p = [sx0, sz0];
     if (esc) p.push((c % N) + 0.5, ((c / N) | 0) + 0.5);
     const segment = o.firstLeg || FF_SEG;
-    if (o.firstLeg) delete o.firstLeg;
+    if (o.firstLeg) o.firstLeg = undefined;
     let part = false;
     for (let guard = 0; d[c] > 0; guard++) {
       if (guard >= segment) { part = true; break; }
@@ -3204,7 +3204,7 @@ export class Game {
     // so the unit stops outside the wall; when an obstacle like a building, tree or mine merely sits between the
     // group seed and the formation spot, d[oc] >= 0 so we trace downhill from oc back to the seed and reverse it)
     if (part) u.fpp = 1; else {
-      if (u.fpp) delete u.fpp;
+      if (u.fpp) u.fpp = undefined;
       const lx = p[p.length - 2], lz = p[p.length - 1];
       if (this._los(lx, lz, o.x, o.z, u.owner)) p.push(o.x, o.z);
       else if (d[c] === 0) {
@@ -3303,7 +3303,7 @@ export class Game {
   // walk toward entity t until within reach; true when in reach
   _approach(u, t, dt, reach) {
     const edge = this._edge(u, t);
-    if (edge <= reach) { u.path = null; u.pk = null; if (u.order && u.order.apE != null) delete u.order.apE; return true; }
+    if (edge <= reach) { u.path = null; u.pk = null; if (u.order && u.order.apE != null) u.order.apE = undefined; return true; }
     // (owner 2026-12-11: a big fleet sent at one target shook in place: the ships at the back kept pushing into the
     // ones in front) a ship that has not got closer for a while waits where it is, like a queue, and tries again later
     if (u.naval && u.order) {
@@ -3339,7 +3339,7 @@ export class Game {
         : this._reqPath(u, gx, gz, gh, !!(o && (o.st || 0) >= 0.3));
       if (p) {
         if (!p.length && this._rescuePocket(u)) return false;
-        u.path = p; u.pi = 0; u.pk = key; u.pbv = bv; u.rpT = this.time + 0.6; if (o) { if (o.st) o.st = 0; if (p.length && o.apE != null) delete o.apE; }
+        u.path = p; u.pi = 0; u.pk = key; u.pbv = bv; u.rpT = this.time + 0.6; if (o) { if (o.st) o.st = 0; if (p.length && o.apE != null) o.apE = undefined; }
       }
       else if (!u.path) {
         // no path this tick (search budget spent, or none): steer; give up if unable to get a path for too long
@@ -3748,7 +3748,7 @@ export class Game {
           u.path = p; u.pi = 0; u.pbv = bv;
         }
         if (this._step(u, dt)) {
-          if (u.fpp) { delete u.fpp; u.path = null; break; }   // end of a flow-field stretch: next one
+          if (u.fpp) { u.fpp = undefined; u.path = null; break; }   // end of a flow-field stretch: next one
           // a route that ends short of the goal (a partial search, or something built across it): plan again from here
           // (skip retrying when the search already returned an empty path, i.e. no reachable step gets closer, to avoid burning A* budget)
           if (u.path && u.path.length > 0 && dhypot(u.x - o.x, u.z - o.z) > 1.6 && (o.rp = (o.rp || 0) + 1) <= 3) { u.path = null; break; }
