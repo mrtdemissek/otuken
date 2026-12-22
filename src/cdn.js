@@ -31,7 +31,9 @@ let fails = 0;
 const HOST_ONLY = new Set(['icons/img/u-bozkurt.webp', 'icons/img/u-atliokcu.webp', 'icons/img/u-tepegoz.webp', 'icons/img/u-sahmaran.webp',
   'icons/img/u-yeniceri.webp', 'icons/img/u-atliyeniceri.webp', 'icons/img/u-karakam.webp', 'icons/img/u-baksi.webp',
   'icons/img/u-oduncu.webp', 'icons/img/u-madenci.webp',
-  'textures/stylized/lava.jpg', 'textures/stylized/lava-emissive.jpg']);   // (2026-12-16 specialist villagers)
+  'textures/stylized/lava.jpg', 'textures/stylized/lava-emissive.jpg',
+  // asked for by index.html / brand.css from the host already: the same address, or they would be downloaded twice
+  'bozkir/aksam.webp', 'bozkir/gece.webp', 'bozkir/safak.webp', 'brand/bozkurt.webp']);   // (2026-12-16 specialist villagers)
 export function assetUrls(rel) {
   return USE_CDN && fails < MAX_FAILS && !HOST_ONLY.has(rel) ? [CDN_ASSETS + rel, HOST_ASSETS + rel] : [HOST_ASSETS + rel];
 }
