@@ -194,6 +194,18 @@
   // (.glb / .bin: the meshes are meshopt / quantized data that gzip still shrinks by a quarter; level 6, they are big)
   const GZ_EXT = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.md', '.txt', '.glb', '.bin']);
   const gzCache = new Map();   // file -> { etag, buf }: the gzipped copy of a text file, per version
+  // the ETag is the file's content, not its time: a redeploy writes every file anew, and with times in the tag every
+  // browser downloaded all of assets/ again although nothing in it had changed. One hash per file version.
+  const tagCache = new Map();   // file -> { key: size-mtime, etag }
+  function fileTag(file, st, cb) {
+    const key = st.size + '-' + st.mtimeMs, hit = tagCache.get(file);
+    if (hit && hit.key === key) { cb(null, hit.etag); return; }
+    const h = crypto.createHash('sha1');
+    fs.createReadStream(file).on('error', cb).on('data', (c) => h.update(c)).on('end', () => {
+      const etag = 'W/"' + h.digest('hex').slice(0, 16) + '"';
+      tagCache.set(file, { key, etag }); cb(null, etag);
+    });
+  }
   const MIME = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
     '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
@@ -1810,37 +1822,44 @@
       const ext = path.extname(file).toLowerCase();
       let page = null;
       if (file === PAGE) { try { page = servedPage(st); } catch { res.writeHead(500); res.end(); return; } }
-      const etag = page ? page.etag : 'W/"' + st.size.toString(36) + '-' + Math.floor(st.mtimeMs).toString(36) + '"';
-      const head = {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': rel.startsWith('/assets/') || /^\/(favicon[^/]*|apple-touch-icon\.png)$/.test(rel) ? 'public, max-age=86400' : 'no-cache',
-        ETag: etag,
-        Vary: 'Accept-Encoding',
-      };
-      if (ext === '.html') head['Content-Security-Policy-Report-Only'] = cspFor(req, file, page ? page.hashes : null);
-      const inm = String(req.headers['if-none-match'] || '');
-      if (inm && inm.split(',').some((t) => t.trim() === etag || t.trim() === '*')) { res.writeHead(304, head); res.end(); return; }
-      const size = page ? page.buf.length : st.size;
-      if (GZ_EXT.has(ext) && size > 1024 && size < 8 * 1024 * 1024 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
-        const hit = gzCache.get(file);
-        const send = (buf) => { res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip', 'Content-Length': buf.length })); res.end(req.method === 'HEAD' ? undefined : buf); };
-        if (hit && hit.etag === etag) { send(hit.buf); return; }
-        const read = page ? (cb) => cb(null, page.buf) : (cb) => fs.readFile(file, cb);
-        read((e2, raw) => {
-          if (e2) { res.writeHead(500); res.end(); return; }
-          zlib.gzip(raw, { level: ext === '.glb' || ext === '.bin' ? 6 : 9 }, (e3, buf) => {
-            if (e3) { res.writeHead(200, Object.assign(head, { 'Content-Length': raw.length })); res.end(req.method === 'HEAD' ? undefined : raw); return; }
-            gzCache.set(file, { etag, buf }); send(buf);
-          });
-        });
-        return;
-      }
-      head['Content-Length'] = size;
-      res.writeHead(200, head);
-      if (req.method === 'HEAD') { res.end(); return; }
-      if (page) { res.end(page.buf); return; }
-      fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
+      if (page) { sendFile(req, res, file, rel, page, st.size, page.etag); return; }
+      fileTag(file, st, (e1, etag) => {
+        if (e1) { res.writeHead(500); res.end(); return; }
+        sendFile(req, res, file, rel, null, st.size, etag);
+      });
     });
+  }
+  function sendFile(req, res, file, rel, page, fileSize, etag) {
+    const ext = path.extname(file).toLowerCase();
+    const head = {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': rel.startsWith('/assets/') || /^\/(favicon[^/]*|apple-touch-icon\.png)$/.test(rel) ? 'public, max-age=86400' : 'no-cache',
+      ETag: etag,
+      Vary: 'Accept-Encoding',
+    };
+    if (ext === '.html') head['Content-Security-Policy-Report-Only'] = cspFor(req, file, page ? page.hashes : null);
+    const inm = String(req.headers['if-none-match'] || '');
+    if (inm && inm.split(',').some((t) => t.trim() === etag || t.trim() === '*')) { res.writeHead(304, head); res.end(); return; }
+    const size = page ? page.buf.length : fileSize;
+    if (GZ_EXT.has(ext) && size > 1024 && size < 8 * 1024 * 1024 && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''))) {
+      const hit = gzCache.get(file);
+      const send = (buf) => { res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip', 'Content-Length': buf.length })); res.end(req.method === 'HEAD' ? undefined : buf); };
+      if (hit && hit.etag === etag) { send(hit.buf); return; }
+      const read = page ? (cb) => cb(null, page.buf) : (cb) => fs.readFile(file, cb);
+      read((e2, raw) => {
+        if (e2) { res.writeHead(500); res.end(); return; }
+        zlib.gzip(raw, { level: ext === '.glb' || ext === '.bin' ? 6 : 9 }, (e3, buf) => {
+          if (e3) { res.writeHead(200, Object.assign(head, { 'Content-Length': raw.length })); res.end(req.method === 'HEAD' ? undefined : raw); return; }
+          gzCache.set(file, { etag, buf }); send(buf);
+        });
+      });
+      return;
+    }
+    head['Content-Length'] = size;
+    res.writeHead(200, head);
+    if (req.method === 'HEAD') { res.end(); return; }
+    if (page) { res.end(page.buf); return; }
+    fs.createReadStream(file).on('error', () => res.destroy()).pipe(res);
   }
   let listening = false;
   server.on('error', e => {
