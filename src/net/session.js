@@ -1267,9 +1267,9 @@ export class NetSession {
         w.push([p, this._wantFor(p)]);
         if (this.lead.has(p)) lg.push([p, Math.round(this.lead.get(p) * 100) / 100]);
         const x = this._echo.get(p);
-        if (x) { e.push([p, x[0], Math.round(now - x[1])]); this._echo.delete(p); }
+        if (x) { e.push([p, Math.floor(x[0]), Math.round(now - x[1])]); this._echo.delete(p); }   // (whole ms: a browser's float clock prints as 18 characters)
       }
-      this._send('sync', { k: 'pi', t: now, w, lg, dl: this.delay, e });
+      this._send('sync', { k: 'pi', t: Math.floor(now), w, lg, dl: this.delay, e });
     } else if (now - (this._lastAnySend || -1e9) >= 1000) this._send('sync', { k: 'ka' });
     // save hashes: re-send ours a few times (messages can be lost)
     // (also after we verified: the others may still be missing ours)
