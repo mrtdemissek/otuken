@@ -20,6 +20,7 @@ import { mountNoticeBanner, hostNameOf } from './ui/notice-ui.js';
 import { tr, loc } from './i18n.js';
 import { spriteReady, preloadIcons } from './icons.js';
 import { eraSettled } from './render/glb-models.js';
+import { STEPPE, backdropOn, backdropReady, hideBackdrop, showBackdrop } from './ui/backdrop.js';
 
 const MENU_DRAFT = !!menuDraftReady;   // a main menu draft (?menu2 / ?menu3) is on
 const STEP = 1 / 30;
@@ -633,6 +634,7 @@ function initCloud() {
 }
 
 function attachGame(game, demo) {
+  if (!demo) hideBackdrop();   // (first: the match gets the graphics memory of the menu's scene)
   if (app.game && app.game !== game && !app.demo) {
     recordGame(app.game, false);
     const gid = gameIdOf(app.game);
@@ -699,6 +701,13 @@ function startDemoWork(game) {
 
 function startDemo() {
   try {
+    // (owner 2026-12-22) the menu stands on its own scene (src/ui/backdrop.js): behind it only the smallest empty world,
+    // never stepped or drawn (frame()), because the interface expects a game
+    if (STEPPE) {
+      const g = new Game({ mapSize: 96, mapType: 'plains', enemies: 1, difficulty: 'easy', startRes: 'low', startAge: 0, sandbox: true, seed: 7, demo: true });
+      attachGame(g, true); showBackdrop(app.ui?.settings);
+      return;
+    }
     const cfg = {
       mapSize: 96, enemies: 1, difficulty: 'normal', startRes: 'high',
       startAge: 1, sandbox: true, seed: (Math.random() * 1e9) | 0, demo: true,
@@ -846,6 +855,7 @@ function frame(now) {
   const rawDt = Math.min(dt, 0.5);
   if (dt > 0.05) dt = 0.05;
   const cpu0 = performance.now();
+  if (app.demo && backdropOn()) { try { app.ui.update(rawDt); } catch (err) { if (++failCount === 1) showError(err); } return; }   // (the menu's scene draws itself)
   try {
     const game = app.game;
     if (game) {
@@ -920,6 +930,7 @@ const MENU_FACES = ['600 16px Literata', '700 16px Literata', '600 16px "Cormora
 // (the demo stands in age 1) to be in, at most MODEL_WAIT_MS after the page started.
 const MODEL_WAIT_MS = 4500;
 function villageReady() {
+  if (backdropOn()) return Promise.race([backdropReady(), new Promise((r) => setTimeout(r, MODEL_WAIT_MS))]);
   const t0 = typeof performance !== 'undefined' ? performance.now() : 0;
   return new Promise((done) => {
     const check = () => {

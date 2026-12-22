@@ -139,7 +139,7 @@ const DEFAULT_VOL = { master: 0.8, sfx: 0.9, voice: 0.9, ambient: 0.5, ui: 0.7, 
 const BATTLE_TRACK = 'music/kos-cengi.m4a';
 const MUSIC_LEVEL = 0.32, MUSIC_IN = 2.0, MUSIC_OUT = 3.5, MUSIC_HOLD = 25;
 // main menu music (owner 2026-11-23): plays while the menu (its background battle) is up, fades out when a game starts
-const MENU_TRACK = 'music/bozkir-kopuz.m4a', MENU_LEVEL = 0.45;
+const MENU_TRACK = 'music/bozkir-girtlak.m4a', MENU_LEVEL = 0.45;
 const LS_KEY = 'otuken.volume';
 const MAX_VOICES = 14;
 const MAX_COMBAT = 6;   // simultaneous small combat voices (combat: 1); a big fight reads as a battle, not noise

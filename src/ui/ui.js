@@ -23,6 +23,7 @@ import { LATEST } from '../version.js';
 import { ArmyPanels } from './army-panels.js';
 // main menu drafts (?menu2 / ?menu3; index.html sets window.OTUKEN_MENU): their modules are imported only when the URL
 // asks for one, so the normal start never downloads them. main.js waits for menuDraftReady before the first menu.
+import { STEPPE, backdropMotion } from './backdrop.js';
 const MENU_DRAFT = (typeof window !== 'undefined' && window.OTUKEN_MENU) || '';
 let draftMain = null;
 export const menuDraftReady = MENU_DRAFT
@@ -979,12 +980,12 @@ export class UI {
       r.append(sg); parent.append(r);
     }
     // rotating main-menu background camera (src/main.js frame loop)
-    const mrow = el('div', 'frow', `<label>${tr('Menü kamerasını döndür')}</label>`);
+    const mrow = el('div', 'frow', `<label>${STEPPE ? tr('Hareketli menü arka planı') : tr('Menü kamerasını döndür')}</label>`);
     const mseg = el('div', 'seg');
     for (const [v, t] of [[false, tr('Kapalı')], [true, tr('Açık')]]) {
       const b = el('button', (this.settings.menuSpin !== false) === v ? 'on' : '', t);
-      b.title = tr('Açık: ana menüdeki arka plan kamerası yavaşça döner.');
-      b.onclick = () => { this._click(); this.settings.menuSpin = v; mseg.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); this._saveSettings(); };
+      b.title = STEPPE ? tr('Kapalı: ana menünün arkasında durağan bir resim durur; bilgisayar daha az çalışır.') : tr('Açık: ana menüdeki arka plan kamerası yavaşça döner.');
+      b.onclick = () => { this._click(); this.settings.menuSpin = v; mseg.querySelectorAll('button').forEach((x) => x.classList.remove('on')); b.classList.add('on'); this._saveSettings(); backdropMotion(v); };
       mseg.append(b);
     }
     mrow.append(mseg); parent.append(mrow);

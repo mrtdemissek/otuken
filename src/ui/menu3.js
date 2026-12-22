@@ -22,6 +22,8 @@ import { assetUrls, cdnFailed } from '../cdn.js';
 import { ITEM_ARTS, SVG_CHEV, SVG_PLANE } from './menu3-art.js';
 import { GAME_NAME, GAME_RUNES } from './theme3.js';
 import { ICONS as OTK_ICONS, STEPPE_ARTS } from './menu3-otuken.js';
+import { STEPPE, lookAt } from './backdrop.js';
+import { steppeBar, steppeLayout } from './steppe.js';
 // (owner 2026-12-16: "ana menüyü ... ötükene özgü bir şekilde düzenleyelim ... genel hissiyatı ve kullanışlılığı bozma")
 // Ötüken's own icons and steppe scenes on the play list and tiles; ?menu=eski: the old painted icons and castle scenes
 const OTK_MENU = typeof location === 'undefined' || !/[?&]menu=eski\b/.test(location.search);
@@ -51,6 +53,7 @@ export function menu3Main(ui, note) {
   ensureCss(FONT_ID, 'https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;600;700&family=Literata:wght@500;600;700;800&family=Mulish:wght@500;600;700;800&display=swap');
   ensureCss(CSS_ID, new URL('./menu3.css', import.meta.url).href);
   ensureCss('brand-css', new URL('./brand.css', import.meta.url).href);   // (the game's own look, src/ui/brand.css; index.html links it already)
+  if (STEPPE) { ensureCss('steppe-css', new URL('./steppe.css', import.meta.url).href); lookAt('ana'); }   // (owner 2026-12-22: the menu on the evening steppe)
   frameDemoCamera(ui, { dist: 46, pitch: 1.0 });
 
   ui.menuEl.innerHTML = '';
@@ -58,7 +61,7 @@ export function menu3Main(ui, note) {
 
   const cloud = ui.app.cloud;
   const prof = safe(() => ui.app.getProfile(), null);
-  const root = h('div', 'm3-root' + (OTK_MENU ? ' m3-otk m3-otk-lay' : ''));
+  const root = h('div', 'm3-root' + (STEPPE ? '' : OTK_MENU ? ' m3-otk m3-otk-lay' : ''));
   root.addEventListener('error', (ev) => {
     const t = ev.target;
     if (!t || t.tagName !== 'IMG' || !t.dataset || !t.dataset.host) return;
@@ -67,7 +70,7 @@ export function menu3Main(ui, note) {
   const click = (fn) => clickOf(ui, fn);
 
   // the forest-dark ring around the village (under the panels, over the scene)
-  root.append(h('div', 'm3-vignette'));   // (owner 2026-11-27: no drawn trees, castle or flowers behind the menu)
+  if (!STEPPE) root.append(h('div', 'm3-vignette'));   // (owner 2026-11-27: no drawn trees, castle or flowers behind the menu)
 
   // ==================== TOP BAR ====================
   const topbar = h('header', 'm3-topbar');
@@ -228,7 +231,11 @@ export function menu3Main(ui, note) {
   if (cloud && typeof cloud.onChange === 'function') {
     const off = cloud.onChange(() => { if (!topbar.isConnected) { off(); return; } drawPlayer(); });   // (the bar also rides on the other menu screens)
   }
-  topbar.append(pCard, brand, topActs);
+  let lay = null;   // (the steppe layout, built below)
+  const bar = STEPPE ? steppeBar({ ui, topbar, pCard, topActs, mailBtn, gearBtn, roundBtn,
+    friendsFn: () => import('./friends-ui.js').then((m) => m.menuFriends(ui)),
+    chatFn: () => { if (lay && root.isConnected) lay.toggleChat(); else { ui._menuMain(); safe(() => ui._m4Chat?.()); } } }) : null;   // (on another menu screen: back to the main one, with the chat open)
+  if (!STEPPE) topbar.append(pCard, brand, topActs);
 
   // (2) the Duyurular box was taken out, owner 2026-12-14)
 
@@ -246,18 +253,18 @@ export function menu3Main(ui, note) {
     listEl.append(b);
     return b;
   };
-  addItem(menuPic('play'), tr('Yeni Oyun'), tr('Harita ve ayarlar'), () => ui._menuSetup(), 'm3-item-new');
+  addItem(menuPic('play'), tr('Yeni Oyun'), tr('Harita ve ayarlar'), () => { lookAt('yeni'); return ui._menuSetup(); }, 'm3-item-new');
   if (ui.game && !ui.game.over && !ui.app.demo && !ui.app.net) {
     addItem(ico('x-speed'), tr('Oyuna Dön'), tr('kaldığın yer'), () => { ui.showHUD(); ui.app.setPaused?.(false); }, 'm3-item-resume', 'resume');
   }
-  const multiCard = addItem(menuPic('multi'), tr('Çok Oyunculu'), tr('Davet et, birlikte oyna'), () => ui._menuMulti(), '', 'multi');
+  const multiCard = addItem(menuPic('multi'), tr('Çok Oyunculu'), tr('Davet et, birlikte oyna'), () => { lookAt('coklu'); return ui._menuMulti(); }, '', 'multi');
   safe(() => interruptedEntry(ui, listEl, multiCard));
-  addItem(menuPic('sandbox'), tr('Sandbox'), tr('Serbest kur'), () => ui._menuSetup(true), '', 'sandbox');
+  addItem(menuPic('sandbox'), tr('Sandbox'), tr('Serbest kur'), () => { lookAt('yeni'); return ui._menuSetup(true); }, '', 'sandbox');
   // (opening the save freezes the page: the card shows its ring first, src/ui/busy.js)
   const contCard = addItem(menuPic('cont'), tr('Devam Et'), '…', () => withBusy(contCard, () => Promise.resolve(safe(() => ui.app.continueLast(), false)).then((ok) => {
     if (!ok && ui.app.lastLoadError && ui.mode === 'menu') ui._menuSaves(ui.app.lastLoadError);
   }).catch(() => {}), { paint: true }), '', 'cont');
-  const savesCard = addItem(menuPic('saves'), tr('Kayıtlı Oyunlar'), '', () => ui._menuSaves(), '', 'saves');
+  const savesCard = addItem(menuPic('saves'), tr('Kayıtlı Oyunlar'), '', () => { lookAt('kayit'); return ui._menuSaves(); }, '', 'saves');
   contCard.disabled = true;
   // (this PC's saves at once, the cloud's when they arrive: last = the list is complete. Until then no saves here
   //  is not yet "Kayıt yok": the sign stays "…")
@@ -319,12 +326,16 @@ export function menu3Main(ui, note) {
     }
   });
 
-  if (OTK_MENU) otkLayout({ body, leftInner, listEl, tabs, stage, chatCol, foot });
+  if (STEPPE) {
+    const notes = [...leftInner.children].filter((el) => el !== listEl && el !== tabs);   // (the session note / expired sign-in)
+    lay = steppeLayout({ ui, root, body, listEl, notes, foot, chatCol, addItem, click });
+    ui._m4Chat = lay.openChat;
+  } else if (OTK_MENU) otkLayout({ body, leftInner, listEl, tabs, stage, chatCol, foot });
   else body.append(leftCol, stage, chatCol);
   root.append(topbar, body);
   ui.menuEl.append(root);
   ui._m3Top = topbar;   // (owner 2026-12-04: "üst bar kaybolmasın") UI._menuBox puts this same bar over every other menu screen
-  ui._m3Redraw = () => { drawBanner(); drawPlayer(); };   // (UI._menuBox: the avatar / name may have changed meanwhile)
+  ui._m3Redraw = () => { drawBanner(); drawPlayer(); bar?.sound._paint(); };   // (UI._menuBox: the avatar / name may have changed meanwhile)
   warmMenuModules(ui);   // (once, in idle time: the modules behind the first clicks)
 }
 

@@ -723,4 +723,13 @@ export default {
   "nüfus dolu": "pop. full",
   "hepsi {0}": "all {0}",
   "Sağdaki süre: sıradaki birimin çıkmasına kalan süre. \"hepsi\": bu türün son biriminin çıkmasına kalan süre. Tıkla: üreten binaları seç.": "Time on the right: until the next one is out. \"all\": until the last one of this type is out. Click: select the buildings training it.",
+  // the main menu on the steppe (steppe.js, backdrop.js)
+  "Öneri yaz": "Write a suggestion",
+  "Komutlar, binalar ve zafer yolu": "Commands, buildings and the way to win",
+  "Ses, görüntü ve kamera": "Sound, picture and camera",
+  "Gün batımı": "Sunset",
+  "Şafak": "Dawn",
+  "Menünün vakti": "The menu's time of day",
+  "Hareketli menü arka planı": "Moving menu background",
+  "Kapalı: ana menünün arkasında durağan bir resim durur; bilgisayar daha az çalışır.": "Off: a still picture stands behind the main menu; the computer works less.",
 };
