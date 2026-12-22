@@ -265,12 +265,55 @@ function queueWarm(key, r) {
     if (!WARMED.has(wk)) { WARMED.add(wk); WARM_Q.push({ key, r, col: null }); }
   }
 }
-export function glbWarmColors(cols) {
+export function glbWarmColors(cols, players = null) {
   warmCols = [...new Set((cols || []).map(c => c & 0xffffff))];
+  warmWho = players && cols ? players.map((p, i) => ({ p, col: cols[i] & 0xffffff })) : null;
+  warmSig = -1;
   for (const [key, r] of GEO) queueWarm(key, r);
 }
+// (perf 2026-12-23: a repainted copy per model, era and player colour was made and uploaded for every loaded era,
+// 540 MB of textures in a four-player match) A copy is warmed only for an era its colour's owner is in or reaches
+// next, and the copies of ages everyone of that colour has left are freed on the GPU (still drawn: uploaded again).
+let warmWho = null, warmSig = -1, warmLen = 0, sweepIn = 0;
+const SWEEP_AFTER = 600;   // frames after an age-up, so the wave of rebuilt buildings is over
+// the ages in play for one colour (col null: for any colour) as lo * 8 + hi; -1: nobody
+function warmAges(col) {
+  let lo = 9, hi = -1;
+  for (let i = 0; i < warmWho.length; i++) {
+    const w = warmWho[i]; if (col != null && w.col !== col) continue;
+    const a = w.p.age | 0; if (a < lo) lo = a; if (a > hi) hi = a;
+  }
+  return hi < 0 ? -1 : lo * 8 + hi;
+}
+function warmWanted(it) {
+  if (!warmWho) return true;
+  const era = parseInt(it.key, 10), a = warmAges(it.r.blue && it.col != null ? it.col : null);
+  if (a < 0) return false;
+  return Number.isNaN(era) || (era >= (a >> 3) && era <= (a & 7) + 1);   // (ships, 's|name': no era)
+}
+function sweepPastEras() {
+  for (const [k, m] of MATS) {
+    const [e, type, c] = k.split('|'), key = e + '|' + type, base = GEO.get(key), col = +c;
+    if (!base || Number.isNaN(+e) || !m.map) continue;
+    const own = m.map !== base.map, a = warmAges(own ? col : null);
+    if (a < 0 || +e >= (a >> 3)) continue;
+    m.map.dispose();
+    const wk = base.blue ? key + '|' + col : key + '|n';
+    if (WARMED.has(wk) && !WARM_Q.some(j => j.key === key && (!base.blue || j.col === col))) WARM_Q.push({ key, r: base, col });
+  }
+}
+function nextWarm() {
+  if (!warmWho) return WARM_Q.shift();
+  let sig = 0; for (let i = 0; i < warmWho.length; i++) sig = sig * 5 + (warmWho[i].p.age | 0);
+  if (sig !== warmSig) { if (warmSig >= 0) sweepIn = SWEEP_AFTER; warmSig = sig; warmLen = -1; }
+  if (sweepIn > 0 && --sweepIn === 0) sweepPastEras();
+  if (WARM_Q.length === warmLen) return null;   // (nothing new, no age moved: the rest still has to wait)
+  for (let i = 0; i < WARM_Q.length; i++) if (warmWanted(WARM_Q[i])) return WARM_Q.splice(i, 1)[0];
+  warmLen = WARM_Q.length;
+  return null;
+}
 export function glbWarm(renderer, fog = null) {
-  const it = WARM_Q.shift();
+  const it = nextWarm();
   if (!it || !renderer) return;
   const r = it.r;
   if (!warmScene) {
