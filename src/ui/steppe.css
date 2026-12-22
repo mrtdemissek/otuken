@@ -116,3 +116,4 @@ body:has(#bozkir) .menu:not(.hidden) > .acc-gate { left: 0; }
   body:has(#bozkir) #ui .menu:has(> .acc-gate) { justify-content: flex-start; padding-left: calc(42 * var(--r) - min(220px, 22 * var(--r))); }
 }
 body:has(#bozkir) #ui .gate-tag { color: #cfc3a5; } body:has(.menu:not(.hidden) > .acc-gate) .bz-shade { background: linear-gradient(90deg, rgba(5,9,18,.84) 0, rgba(5,9,18,.66) 38%, rgba(5,9,18,0) 62%), radial-gradient(120% 105% at 60% 46%, rgba(4,7,14,0) 52%, rgba(4,7,14,.6) 100%); }
+body:not(:has(#bozkir)) .m4-low { display: none; }
