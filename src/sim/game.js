@@ -4429,12 +4429,16 @@ export class Game {
     }
     let acc = 0;
     for (let i = 0; i < sepD.length; i++) { const c = sepD[i]; sepS[c] = acc; acc += sepC[c]; sepE[c] = acc; sepC[c] = sepS[c]; }
-    if (!this._sepList || this._sepList.length < sepTot) { this._sepList = new Array(sepTot * 2 + 64); this._sepRad = new Float64Array(sepTot * 2 + 64); }
-    const sepList = this._sepList, sepRad = this._sepRad;
+    if (!this._sepList || this._sepList.length < sepTot) { this._sepList = new Array(sepTot * 2 + 64); this._sepRad = new Float64Array(sepTot * 2 + 64); this._sepX = new Float64Array(sepTot * 2 + 64); this._sepZ = new Float64Array(sepTot * 2 + 64); }
+    // (cost) positions copied next to each other: the neighbour test below reads no unit object. sepAt[i] is units[i]'s
+    // slot, so a unit nudged in the separation loop writes its new position back for the units after it
+    const sepList = this._sepList, sepRad = this._sepRad, sepX = this._sepX, sepZ = this._sepZ;
+    if (!this._sepAt || this._sepAt.length < units.length) this._sepAt = new Int32Array(units.length * 2 + 64);
+    const sepAt = this._sepAt;
     for (let i = 0; i < units.length; i++) {
       const e = units[i]; if (e.dead || e.aboard || e.garrisoned || e.naval) continue;
       const k = sepC[Math.min(sepN - 1, Math.max(0, e.z | 0)) * sepN + Math.min(sepN - 1, Math.max(0, e.x | 0))]++;
-      sepList[k] = e; sepRad[k] = SEP_R[UNITS[e.type].cls] || SEP_R.other;
+      sepList[k] = e; sepRad[k] = SEP_R[UNITS[e.type].cls] || SEP_R.other; sepX[k] = e.x; sepZ[k] = e.z; sepAt[i] = k;
     }
     // ship separation: the same coarse cells in the same order, ships only (the land units in them are skipped
     // up front instead of one by one; same result, bit-identical)
@@ -4502,16 +4506,15 @@ export class Game {
       const ux = u.x, uz = u.z, fixedSr = mv ? (u.order ? 0.42 : 0.55) : 0;
       // (perf 2026-12-11) a fine 1x1 grid of the land units, built once per tick below: a unit only looks at the bodies
       // within reach instead of every unit of the 4x4 cells (4000-unit battles spent half the tick here)
-      const fN = sepN, fc0 = Math.max(0, (ux - r) | 0), fc1 = Math.min(fN - 1, (ux + r) | 0);
+      const uk = sepAt[i], fN = sepN, fc0 = Math.max(0, (ux - r) | 0), fc1 = Math.min(fN - 1, (ux + r) | 0);
       const fr0 = Math.max(0, (uz - r) | 0), fr1 = Math.min(fN - 1, (uz + r) | 0);
       for (let cj = fr0; cj <= fr1; cj++) {
         const row = cj * fN;
         for (let ci = fc0; ci <= fc1; ci++) {
           const a0 = sepS[row + ci], a1 = sepE[row + ci];
           for (let k = a0; k < a1; k++) {
-            const e = sepList[k];
-            if (e === u || e.dead) continue;
-            let dx = ux - e.x, dz = uz - e.z;
+            if (k === uk) continue;
+            let dx = ux - sepX[k], dz = uz - sepZ[k];
             const sr = fixedSr || (ru + sepRad[k]);
             if (dx >= sr || dx <= -sr || dz >= sr || dz <= -sr) continue;
             const d = dhypot(dx, dz);
@@ -4522,7 +4525,7 @@ export class Game {
       // a walking unit is nudged at most at half its own speed, whatever the crowd (2026-11-17: four cannons at a ford
       // pushed each other back as fast as they walk and never got through)
       if (mv && (px || pz)) { const L = dhypot(px, pz), c = Math.min(1.2, this._speed(u) * 0.5) / Math.max(1, L) / 1.2; px *= c; pz *= c; }
-      if (px || pz) { const nx = u.x + px * dt * 1.2, nz = u.z + pz * dt * 1.2; if (this._canStep(u.x, u.z, nx, nz, u.owner)) { u.x = nx; u.z = nz; } }
+      if (px || pz) { const nx = u.x + px * dt * 1.2, nz = u.z + pz * dt * 1.2; if (this._canStep(u.x, u.z, nx, nz, u.owner)) { u.x = nx; u.z = nz; sepX[uk] = nx; sepZ[uk] = nz; } }
     }
     const bs = this.buildings; for (let i = bs.length - 1; i >= 0; i--) { const b = bs[i]; if (b && !b.dead) this._updateBuilding(b, dt); }
     // healers: one pulse a second for all of them (see _healTick)
