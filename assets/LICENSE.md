@@ -6,6 +6,7 @@ are **not** covered by the AGPL; each group has its own licence:
 | Folder | Licence |
 |---|---|
 | `assets/models/` (3D buildings, walls, trees) | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), full text in `LICENSE-CC-BY-NC-SA-4.0.txt`. Credit: "Aevum" (https://github.com/flickrz/aevum-rts), changed for Ötüken. No commercial use. Share changes under the same licence. |
+| `assets/bozkir/`, `assets/brand/`, `assets/models/horse/` | Made for Ötüken (menu scene, emblem, steppe horse) |
 | `assets/icons/` | CC BY 3.0, game-icons.net authors (see `assets/icons/LICENSE.md`) |
 | `assets/sfx/` | Per file, see `assets/sfx/LICENSES.md` |
 | `assets/textures/painted/` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), "Hand Painted Tiling Textures" by beefpuppy (https://beefpuppy.itch.io/hptt), downscaled; see `LICENSE.txt` there |
