@@ -1,7 +1,8 @@
 // Ötüken UI: main menu, HUD, minimap, tooltips, overlays. DOM only, no three.js.
 import { TEST_MODE } from '../testmode.js';
-import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS, isWorker } from '../data.js';
+import { AGES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS, isWorker, isFisher, TOWER_ARMS } from '../data.js';
 import { BUILD_TIME_MUL, QUEUE_TIME_MUL, TOWER_AGE_ATK, effectiveRange, FORMATIONS, MINE_CAP, TITAN_MAX, cargoCap, SHELTER_CAP, healerStats, healerRate, healerBolt, PROD_B, PASTURE_IDLE_RATE, NO_ROTATE, NO_MOVE, isOpenOrder, unitOrderKey } from '../sim/game.js';
+import { TACTICS } from '../sim/tactics.js';
 import { firstLaunch, menuProfile } from './profile-ui.js';
 import { levelOf } from '../rank.js';
 import { menuHud, saveBadge, saveBadgeTitle, confirmDeleteSave, confirmDeleteSaves, loginScreen, avatarEl, tpText } from './cloud-ui.js';
@@ -1373,10 +1374,10 @@ export class UI {
     // (players 2026-11-22) how many workers gather each resource (villagers and fishing boats; one walking a load home counts too)
     const wk = { food: 0, wood: 0, stone: 0, gold: 0, bor: 0 };
     for (const u of units) {
-      if (u.dead || (!isWorker(u.type) && u.type !== 'fishboat')) continue;
+      if (u.dead || (!isWorker(u.type) && !isFisher(u.type))) continue;
       let o = u.order; if (o && o.type === 'return') o = o.resume;
       if (o && (o.type === 'gather' || o.type === 'fish') && wk[o.res] !== undefined) wk[o.res]++;
-      else if (u.type === 'fishboat' && o && o.type === 'fish') wk.food++;
+      else if (isFisher(u.type) && o && o.type === 'fish') wk.food++;
     }
     for (const r of RES_LIST) {
       const n = this.resEls[r]._wk || this.resEls[r].querySelector('.wk'); if (!n) continue;
@@ -1870,7 +1871,8 @@ export class UI {
         // what it really hits for (the same formula as Game._updateBuilding: research + age)
         const op = this.game?.players?.[e.owner], m = op?.mods || {};
         const atk = d.atk + (m.towerAtk || 0) + (op?.age | 0) * (e.type === 'tower' ? TOWER_AGE_ATK : 1);
-        s.push(`<span>${ico('x-atk')} <b>${atk}</b></span>`, `<span>${ico('x-range')} <b>${effectiveRange('building', e.type, op)}</b></span>`);
+        s.push(`<span>${ico('x-atk')} <b>${Math.round(atk * (TOWER_ARMS[e.arm] || TOWER_ARMS.ok).mul)}</b></span>`, `<span>${ico('x-range')} <b>${effectiveRange('building', e.type, op) + (TOWER_ARMS[e.arm] || TOWER_ARMS.ok).range}</b></span>`);
+        if (e.arm && TOWER_ARMS[e.arm]) s.push(`<span>${ico(TOWER_ARMS[e.arm].icon)} <b>${tr(TOWER_ARMS[e.arm].name)}</b></span>`);
       }
       if (d.popCap) s.push(`<span>${ico('x-pop')} <b>+${d.popCap}</b></span>`);
       if (e.done && SHELTER_CAP[e.type]) s.push(`<span>${ico('u-villager')} <b>${(e.garrison || []).length}${SHELTER_CAP[e.type] === Infinity ? '' : '/' + SHELTER_CAP[e.type]}</b></span>`);
@@ -1920,7 +1922,7 @@ export class UI {
     }
     if (e.type === 'dock') {
       let fb = 0;
-      for (let i = 0; i < units.length; i++) { const u = units[i]; if (u.kind === 'unit' && !u.dead && u.owner === e.owner && u.type === 'fishboat') fb++; }
+      for (let i = 0; i < units.length; i++) { const u = units[i]; if (u.kind === 'unit' && !u.dead && u.owner === e.owner && isFisher(u.type)) fb++; }
       out.push(`<span>${ico('u-fishboat')} <b>${fb}</b> ${tr('balıkçı teknesi')}</span>`);
     }
     return out;
@@ -2159,7 +2161,7 @@ export class UI {
     let sig = this.page + '|' + (this.app.input?.placing || '') + '|' + (p?.age ?? 0) + '|' + (p?.techs?.size ?? 0) + '|' + (p?.bell ? 1 : 0) + '|' + ents.length + '|';
     if (ents.some(e => e.type === 'towncenter')) sig += this.ageBtn?.disabled ? 'aging|' : '';
     if (ents.length) {
-      sig += ents.map((x) => x.id + ':' + x.type + (x.done ? 'd' : 'u') + (x.locked ? 'L' : '') + (x.queue ? x.queue.map((q) => q.kind + q.id).join(';') : '') + (x.form || '')).join(',');
+      sig += ents.map((x) => x.id + ':' + x.type + (x.done ? 'd' : 'u') + (x.locked ? 'L' : '') + (x.arm || '') + (x.queue ? x.queue.map((q) => q.kind + q.id).join(';') : '') + (x.form || '')).join(',');
     }
     if (sig !== this.cardSig) { this.cardSig = sig; this._renderCard(ents); if (this.tut) safe(() => this.tut.applyHl()); }
     for (const b of this.buttons) {
@@ -2208,6 +2210,27 @@ export class UI {
     };
     if (ents.every((e) => e.kind === 'unit')) {
       const hasVil = ents.some((e) => e.type === 'villager');
+      if (this.page === 'taktik') {
+        const army = ents.filter((e) => UNITS[e.type] && UNITS[e.type].cls !== 'civil' && UNITS[e.type].atk > 0 && !e.naval), aid = army.map((e) => e.id);
+        if (army.length) {
+          Object.keys(TACTICS).forEach((k, i) => {
+            const T = TACTICS[k], st = () => safe(() => g.tacticState(aid, k), { ok: false, reason: '' });
+            put({
+              icon: ico(T.icon), lbl: k === 'kalkan' ? tr('Kalkan') : tr(T.name), name: tr(T.full), desc: tr(T.desc),
+              check: () => { const c = st(); return c.ok ? { ok: true } : { ok: false, reason: tr(c.reason) + (c.left ? tr(' ({0} sn)', c.left) : '') }; },
+              active: () => (T.mode ? !!st().on : army.some((e) => e.tg && (g.tacs || []).some((M) => M.id === e.tg && M.k === k))),
+              run: () => { const ok = safe(() => g.cmdTactic(aid, k), false) !== false; if (ok && !T.mode) this.page = 'root'; return ok; },
+            }, i);
+          });
+          const FM = { line: [tr('Hat'), tr('Geniş ve sığ saf: yakın dövüşçüler önde, okçular arkada (varsayılan).')], box: [tr('Kare'), tr('Sıkı bir kare blok: her yöne karşı toplu durur.')], wedge: ['V', tr('Ok ucu gibi V dizilişi: öndeki birim yolu açar, diğerleri iki kanatta ilerler.')] };
+          FORMATIONS.forEach((f, i) => put({
+            icon: ico('f-' + f), lbl: FM[f][0], name: tr('Diziliş: ') + FM[f][0], desc: FM[f][1] + tr(' Bir sonraki hareket emrinde bu dizilişe girerler.'),
+            active: () => army.every((e) => (e.form || 'line') === f), run: () => safe(() => g.cmdFormation(aid, f), false) !== false,
+          }, 5 + i));
+          put({ icon: ico('x-back'), name: tr('Geri'), desc: tr('Önceki menüye dön. (Sağ tık ya da Esc de döner.)'), run: () => { this.page = 'root'; return true; } }, 14);
+          return slots;
+        }
+      }
       if (this.page !== 'root' && hasVil && BUILD_CATS[this.page]) {
         for (const bid of BUILD_CATS[this.page].list) {
           const b = BUILDINGS[bid]; if (!b) continue;
@@ -2238,17 +2261,18 @@ export class UI {
       if (fighters.length) {
         const cur = (st) => fighters.every((e) => (e.stance || 'aggressive') === st);
         const ST = [
-          ['aggressive', 'x-stance-aggr', tr('Saldırgan'), tr('Gördüğü düşmanı kovalar (varsayılan).')],
-          ['defensive', 'x-stance-def', tr('Savunma'), tr('Yakına gelen düşmanla dövüşür, en fazla birkaç kare kovalar, sonra yerine döner.')],
-          ['hold', 'x-stance-hold', tr('Mevzi Koru'), tr('Hiç yerinden ayrılmaz; yalnızca menziline gireni vurur. Duvar arkasındaki okçu ve mancınıklar için.')],
+          ['aggressive', 'x-stance-aggr', tr('Saldırgan'), tr('Gördüğü düşmanı kovalar, yakındaki dostların yardımına koşar (varsayılan).')],
+          ['defensive', 'x-stance-def', tr('Savunma'), tr('%6 az hasar alır, %10 az hasar verir. Düşmanı en fazla birkaç kare kovalar, sonra yerine döner: köyü ve binaları korumak için.')],
+          ['hold', 'x-stance-hold', tr('Mevzi Koru'), tr('Yerinden ayrılmaz, yalnızca menziline gireni vurur. 3 saniye kıpırdamayınca siper alır: %30 az hasar alır, %10 fazla vurur, okçular 1 kare uzağa atar. Turan taktiğine düşmez.')],
         ];
-        ST.forEach(([st, em, nm, ds], i) => put({ icon: ico(em), name: nm, desc: ds + tr(' Seçili mod altın çerçeveyle gösterilir.'), active: () => cur(st), run: () => safe(() => g.cmdStance(fighters.map((e) => e.id), st), false) !== false }, 5 + i));
-        // formation of the group on a move (players 2026-11-19): one button cycling line -> box -> V
-        const FM = { line: [tr('Hat'), tr('Geniş ve sığ saf: yakın dövüşçüler önde, okçular arkada (varsayılan).')], box: [tr('Kare'), tr('Sıkı bir kare blok: her yöne karşı toplu durur.')], wedge: ['V', tr('Ok ucu gibi V dizilişi: öndeki birim yolu açar, diğerleri iki kanatta ilerler.')] };
-        const fNow = () => { const n = { line: 0, box: 0, wedge: 0 }; for (const e of fighters) n[e.form || 'line']++; return Object.keys(n).sort((p, q) => n[q] - n[p])[0]; };
-        const fIcon = (f) => ico('f-' + f);   // painted pictures of the three formations (assets/icons/img/f-*.webp)
-        const f0 = fNow(), fNext = FORMATIONS[(FORMATIONS.indexOf(f0) + 1) % FORMATIONS.length];
-        put({ icon: fIcon(f0), name: tr('Diziliş: ') + FM[f0][0], desc: FM[f0][1] + tr(' Tıklayınca sıradakine geçer (') + FM[fNext][0] + tr('). Bir sonraki hareket emrinde bu dizilişe girerler.'), run: () => safe(() => g.cmdFormation(fighters.map((e) => e.id), fNext), false) !== false }, slots[8] == null ? 8 : 9);
+        const fids = fighters.map((e) => e.id);
+        ST.forEach(([st, em, nm, ds], i) => put({ icon: ico(em), name: nm, desc: ds + tr(' Seçili mod altın çerçeveyle gösterilir.'), active: () => cur(st), run: () => safe(() => g.cmdStance(fids, st), false) !== false }, 5 + i));
+        // war tactics (owner 2026-12-23: "4. sırada ordunun dizilişi yerine taktik kısmı getirilmeli"): their own page, with
+        // the marching formations below them
+        if (fighters.some((e) => !e.naval)) put({
+          icon: ico('x-tactic'), name: tr('Savaş Taktikleri'), desc: tr('Turan, Kama Hücumu, Kalkan Duvarı, Vur-Kaç ve yürüyüş dizilişleri.'),
+          active: () => fighters.some((e) => e.tac || e.tg), run: () => { this.page = 'taktik'; return true; },
+        }, slots[8] == null ? 8 : 9);
         // attack-move (K) and patrol (V): the order is given by the next left click on the ground
         put({ icon: ico('x-amove'), name: tr('Saldırarak Yürü'), desc: tr('Seçili askerler hedef noktaya yürür, yolda gördüğü düşman birim ve binalarla dövüşür, sonra yoluna devam eder: ardından haritada bir noktaya sol tıkla (Shift: sıraya ekle, Esc: iptal). Normal yürüyüş (sağ tık) düşmana aldırmadan gider.'), run: () => !!safe(() => this.app.input?.startGroundCmd?.('amove'), false) }, 9);
         put({ icon: ico('x-patrol'), name: tr('Devriye'), desc: tr('Seçili askerler bulundukları yerle hedef nokta arasında gidip gelir, yolda gördüğü düşmanla dövüşür. Başka bir emir verene kadar sürer: ardından haritada bir noktaya sol tıkla (Shift: sıraya ekle, Esc: iptal).'), run: () => !!safe(() => this.app.input?.startGroundCmd?.('patrol'), false) }, 13);
@@ -2334,7 +2358,9 @@ export class UI {
         run: () => !!safe(() => g.cmdOpenGate(e.id), false),
       }, 0);
     }
-    for (const uid of bd.trains || []) {
+    for (const uid0 of bd.trains || []) {
+      if (UNITS[uid0] && UNITS[uid0].slotOf) continue;   // (the fishing barge takes the fishing boat's place once its age has come)
+      const big = bd.trains.find((x) => UNITS[x] && UNITS[x].slotOf === uid0 && !later(UNITS[x].age)), uid = big || uid0;
       const u = UNITS[uid]; if (!u) continue;
       if (later(u.age)) { put(false); continue; }
       if ((u.reqTech && !p.techs?.has(u.reqTech)) || (u.upgradedBy && p.techs?.has(u.upgradedBy))) { put(false); continue; }   // (final-form lines: the upgraded unit replaces the old one)
@@ -2345,7 +2371,7 @@ export class UI {
           if (!safe(() => g.isUnlocked(this._me(), 'unit', uid), true)) return { ok: false, locked: true, reason: tr('Gerekli çağ: ') + (tr(AGES[u.age]?.name) || u.age) };
           if (!afford(u.cost)) return { ok: false, reason: tr('Yetersiz kaynak') };
           if (p.pop + (u.pop ?? 1) > p.popCap) return { ok: false, reason: tr('Nüfus sınırı dolu (1000)') };
-          if (u.titan && safe(() => g.titanCount(this._me(), uid), 0) >= TITAN_MAX) return { ok: false, reason: tr('Titan sınırı dolu: bu titandan aynı anda en çok {0} tane', TITAN_MAX) };
+          const cap = u.max || (u.titan ? TITAN_MAX : 0); if (cap && safe(() => g.titanCount(this._me(), uid), 0) >= cap) return { ok: false, reason: u.titan ? tr('Titan sınırı dolu: bu titandan aynı anda en çok {0} tane', cap) : tr('Sınır dolu: bu birimden aynı anda en çok {0} tane', cap) };
           return { ok: true };
         },
         run: () => {
@@ -2423,6 +2449,21 @@ export class UI {
         run: () => safe(() => g.cmdTownBell?.(this._me()), false),
       }, 10);
     }
+    // the weapon of a tower / castle (owner 2026-12-23: "savunma silahları çeşitlendirilmeli")
+    if ((e.type === 'tower' || e.type === 'castle') && e.done) {
+      const T = pool.filter((b) => b.type === e.type && b.done && b.owner === this._me());
+      for (const k of Object.keys(TOWER_ARMS)) {
+        const A = TOWER_ARMS[k];
+        if (later(A.age)) continue;
+        const need = () => T.filter((b) => !b.dead && (b.arm || 'ok') !== k);
+        put({
+          icon: ico(A.icon), lbl: k === 'neft' ? tr('Neft') : k === 'tas' ? tr('Taş') : tr(A.name), name: tr('Silah: ') + tr(A.name), cost: A.cost, desc: tr(A.desc) + (T.length > 1 ? tr(' Seçili her bina için ayrı ödenir.') : ''),
+          active: () => !need().length,
+          check: () => (!need().length ? { ok: true } : (p.age | 0) < A.age ? { ok: false, locked: true, reason: tr('Gerekli çağ: ') + tr(AGES[A.age].name) } : afford(A.cost) ? { ok: true } : { ok: false, reason: tr('Yetersiz kaynak') }),
+          run: () => { let n = 0; for (const b of need()) if (safe(() => g.cmdTowerArm(b.id, k), false)) n++; return n > 0; },
+        });
+      }
+    }
     if (e.type === 'market') {
       for (const r of ['food', 'wood', 'stone', 'bor']) {
         put({
@@ -2438,7 +2479,8 @@ export class UI {
           },
         });
       }
-      for (const r of ['food', 'wood', 'stone', 'bor']) {
+      put(false);   // (bor can be sold, never bought: owner 2026-12-23; the row keeps its places)
+      for (const r of ['food', 'wood', 'stone']) {
         put({
           icon: CARD_RES[r], lbl: tr('Al'), name: `${RES_NAME[r]} Al`,
           get desc() { return tr('100 Altın karşılığında {0} {1} al. Shift: 5 kez (500 Altın).', Math.floor(safe(() => g.tradeRate('gold', r, p.id ?? 0), 0)), RES_NAME[r]); },
@@ -2594,7 +2636,8 @@ export class UI {
     if (i < 0) return false;
     const b = this.buttons[i];
     if (!b) return false;
-    if (performance.now() < (this._cardGuardT || 0)) return true;   // (B twice: Geri, then not "Sil")
+    if (performance.now() < (this._cardGuardT || 0) && this._lastHk === i) return true;   // (B twice: Geri, then not "Sil"; another key, J then Q, is meant)
+    this._lastHk = i;
     this._press(b);
     return true;
   }

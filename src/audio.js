@@ -57,6 +57,17 @@ const SOUNDS = {
   wolfHowl:    { files: ['wolf_howl1', 'wolf_howl2'], vol: 0.5, minGap: 3, range: 60, pitch: 0.04 },
   wolfFar:     { files: ['wolf_howl1', 'wolf_howl2'], vol: 0.1, minGap: 90, range: 0, rate: 0.94, pitch: 0.04 },   // rare, far off, over the woods (see _startAmbient)
   tepegozRoar: { files: ['tepegoz_roar1', 'tepegoz_roar2'], vol: 0.6, minGap: 4, range: 70, pitch: 0.05 },
+  // Erlik Han and his Körmös: made for him by tools/gen-erlik-audio.py (deep throat singing, a hall under the earth)
+  vo_erlik:    { files: ['erlik_select1', 'erlik_select2', 'erlik_select3'], vol: 0.8, minGap: 3, range: 0, cat: 'voice', pitch: 0.02 },
+  vo_erlikGo:  { files: ['erlik_move1', 'erlik_move2'], vol: 0.8, minGap: 3, range: 0, cat: 'voice', pitch: 0.02 },
+  vo_erlikAtk: { files: ['erlik_attack1', 'erlik_attack2'], vol: 0.85, minGap: 3, range: 0, cat: 'voice', pitch: 0.02 },
+  erlikCall:   { files: ['erlik_call1', 'erlik_call2'], vol: 0.85, minGap: 6, range: 80, pitch: 0.02 },
+  erlikCast:   { files: ['erlik_cast1', 'erlik_cast2'], vol: 0.55, minGap: 0.8, range: 60, pitch: 0.06 },
+  erlikLife:   { files: ['erlik_life1'], vol: 0.35, minGap: 9, range: 45, pitch: 0.02 },
+  erlikDeath:  { files: ['erlik_death1'], vol: 0.95, minGap: 1, range: 90, pitch: 0.02, combat: 2 },
+  kormosRise:  { files: ['kormos_rise1', 'kormos_rise2'], vol: 0.45, minGap: 1.6, range: 50, pitch: 0.08 },
+  kormosFade:  { files: ['kormos_fade1'], vol: 0.4, minGap: 1, range: 45, pitch: 0.08 },
+  vo_kormos:   { files: ['kormos_rise1', 'kormos_rise2'], vol: 0.5, minGap: 2, range: 0, cat: 'voice', pitch: 0.06 },
   evrenRoar:   { files: ['evren_roar1'], vol: 0.65, minGap: 4, range: 75, pitch: 0.05 },
   evrenFire:   { files: ['evren_fire1', 'evren_fire2'], vol: 0.55, minGap: 0.8, range: 55, pitch: 0.06, combat: 1 },
   sahmaranHiss:{ files: ['sahmaran_hiss1', 'sahmaran_hiss2'], vol: 0.55, minGap: 4, range: 60, pitch: 0.04 },
@@ -88,6 +99,7 @@ const SOUNDS = {
   alarm2:    { files: ['horn_alarm'], vol: 0.85, minGap: 8, range: 0, pitch: 0, rate: 0.94 },
   alarmDrum: { files: ['davul_alarm'], vol: 0.6, minGap: 8, range: 0, pitch: 0 },
   // the peace time is over / the town bell is rung: boru and the kös-davul call to war
+  tacticHorn: { files: ['horn_alarm'], vol: 0.45, minGap: 2, range: 0, pitch: 0.02, rate: 1.15 },
   warHorn:   { files: ['horn_alarm'], vol: 0.8, minGap: 8, range: 0, pitch: 0, rate: 0.9 },
   warDrum:   { files: ['kos_cenk'], vol: 0.6, minGap: 8, range: 0, pitch: 0 },
   defeatDrum:{ files: ['kos1', 'kos2'], vol: 0.4, minGap: 3, range: 0, rate: 0.85 },   // a player is beaten
@@ -147,13 +159,15 @@ const MAX_COMBAT = 6;   // simultaneous small combat voices (combat: 1); a big f
 // (2026-12-13, Turkish myth: no gunpowder; the Arrade, Ejder Mancınığı and the big ships throw stones)
 const STONE_UNITS = { catapult: 1, artillery: 1, galleon: 1, ironclad: 1 };   // (2026-12-14: the Çark Yayı (cannon) shoots bolts)
 const CAV_UNITS = { lightcav: 1, knight: 1, cuirassier: 1, atliokcu: 1, atliyeniceri: 1 };
-const SIEGE_UNITS = { ram: 1, catapult: 1, cannon: 1, artillery: 1, train: 1 };
+const SIEGE_UNITS = { ram: 1, catapult: 1, cannon: 1, artillery: 1, train: 1, okaraba: 1, neftatan: 1, gokates: 1, demirkoc: 1 };
 // unarmoured / lightly armoured targets: melee on them sounds like a body hit, not steel on steel
 const SOFT_UNITS = { villager: 1, archer: 1, crossbow: 1, musketeer: 1, rifleman: 1, sharpshooter: 1, longbow: 1, healer: 1, karakam: 1, baksi: 1, bozkurt: 1, atliokcu: 1 };
 // creatures: their own calls instead of the soldiers' voice lines (voice()), when trained, and when they die
 const CREATURE = {
   bozkurt:  { vo: 'vo_wolf', voAtk: 'vo_wolfAtk', call: 'wolfHowl', death: 'wolfYelp' },
   tepegoz:  { vo: 'vo_tepegoz', call: 'tepegozRoar', death: 'titanFall' },
+  erlik:    { vo: 'vo_erlik', voGo: 'vo_erlikGo', voAtk: 'vo_erlikAtk', call: 'erlikCall', death: 'erlikDeath' },
+  kormos:   { vo: 'vo_kormos', call: 'kormosRise', death: 'kormosFade' },
   evren:    { vo: 'vo_evren', call: 'evrenRoar', death: 'titanFall' },
   sahmaran: { vo: 'vo_sahmaran', call: 'sahmaranHiss', death: 'sahmaranDeath' },
 };
@@ -566,7 +580,7 @@ export class AudioManager {
       if (!u) return;
       // a wolf or a titan does not talk: its own call (rate-limited by the sound's minGap)
       const cr = CREATURE[u.type];
-      if (cr) { this.play(kind === 'attack' && cr.voAtk ? cr.voAtk : cr.vo); return; }
+      if (cr) { this.play(kind === 'attack' && cr.voAtk ? cr.voAtk : kind === 'move' && cr.voGo ? cr.voGo : cr.vo); return; }
       const vid = this._voFor(u);
       if (!vid) return;
       const grp = vid.slice(0, 2), isV = grp === 'vm' || grp === 'vf';
@@ -823,15 +837,17 @@ export class AudioManager {
         // the titans: Evren breathes fire, Şahmaran spits poison (both 'ranged' in the sim: not the arrow volley),
         // Tepegöz's club is a heavy clang (below); now and then a titan roars as it fights
         if (attacker.kind === 'unit' && CREATURE[t] && t !== 'bozkurt') {
-          if (Math.random() < 0.3) this._at(CREATURE[t].call, attacker, 0.8);
+          if (t === 'erlik') { this._at('erlikCast', attacker); return; }   // (his great call sounds when he calls the dead, not at random)
+          if (Math.random() < (t === 'kormos' ? 0.06 : 0.3)) this._at(CREATURE[t].call, attacker, 0.8);
           if (t === 'evren') { this._at('evrenFire', target || attacker); return; }
           if (t === 'sahmaran') { this._at('sahmaranSpit', attacker); return; }
         }
+        if (attacker.kind === 'unit' && (t === 'neftatan' || t === 'neftkayigi' || t === 'gokates') || attacker.kind === 'building' && attacker.arm === 'neft') { this._at('evrenFire', attacker, 0.7); if (t !== 'gokates') return; }
         if (ranged) {
           let n = 'bow';
           if (attacker.kind === 'building') n = t === 'castle' ? 'crossbow' : 'bow';   // castles shoot bolts, towers arrows (every age)
-          else if (STONE_UNITS[t]) n = 'catapult';
-          else if (t === 'crossbow') n = 'crossbow';
+          else if (STONE_UNITS[t] || attacker.arm === 'tas') n = 'catapult';
+          else if (t === 'crossbow' || t === 'okaraba' || attacker.arm === 'zenberek') n = 'crossbow';
           this._at(n, attacker);
         } else if (t === 'ram') {
           this._at('ram', target || attacker);
@@ -892,6 +908,11 @@ export class AudioManager {
           this.play('enemyAgeDrum', { delay: 0.15 });
         }
       });
+      on('tactic', ({ owner, on: st, hit, flee }) => { if (!this._isMine(owner) || this.demo) return; if (hit) this.play('warDrum'); else if (st !== false && !flee) this.play('tacticHorn'); });
+      on('raise', ({ e }) => { this._at('kormosRise', e); });
+      on('lordCall', ({ e }) => { this._at('erlikCall', e); });
+      on('lordHeal', ({ e }) => { this._at('erlikLife', e); });
+      on('towerArm', ({ e }) => { this._at('hammer', e, 1.2); });
       on('questDone', () => { this.play('quest'); });
       // (one horn, 2026-11-17: the three-part alarm was too much) the boru with the war davul struck under it at the same
       // time (2026-12-13), so the alarm is no longer than before

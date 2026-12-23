@@ -252,6 +252,14 @@ function headgear(P, hs, A, k, c) {
     case 'cap': brim(h, D.brim); put(h, { a: D.plate, b: D.plate2, t: D.band }, 'capm', [[.15, .098], [.21, .08], [.255, .04], [.28, .012], [.31, 0]], 8, (i, j) => i > 1 ? 't' : j % 2 ? 'a' : 'b', { jit: .08 }); break;
     case 'hood': brim(h, D.brim); cone(h, T, .2, D.trim); break;
     case 'long': put(h, { c: D.coat2, t: T, f: D.brim }, 'hoodl', [[-.07, .15, .12, -.02], [.06, .118, .115, -.01], [.13, .112, .112, -.005], [.2, .085, .09, -.02], [.24, .03, .04, -.05], [.25, 0, 0, -.06]], 8, (i, j) => i < 2 && (j < 1 || j > 7) ? null : i === 1 && (j === 1 || j === 7) ? 'f' : i === 2 ? 't' : 'c', { both: true, jit: .1 }); bx(h, D.trim, .02, .11, .012, .1, .15, -.03).rotation.z = -.3; break;   // Tirendaz: a hunter's hood with a feather
+    case 'ghost': { const q = ghostMats();   // Körmös: a bone face under a torn hood, cold eyes
+      put(h, { g: q.g, d: q.d, t: T }, 'ghost', [[-.12, .155, .13, -.03], [.04, .125, .12, -.015], [.13, .118, .116, -.008], [.2, .09, .095, -.02], [.26, .03, .04, -.06], [.27, 0, 0, -.07]], 8, (i, j) => i < 2 && (j < 1 || j > 7) ? null : i === 2 ? 't' : j % 2 ? 'g' : 'd', { both: true, jit: .2 });
+      H.mk(HEAD, h, q.b, .178, .19, .178, 0, .085, .004); for (const s of [1, -1]) { bx(h, M.black, .05, .04, .012, s * .04, .08, .088); bx(h, q.e, .026, .02, .012, s * .04, .09, .094); } bx(h, M.black, .06, .012, .012, 0, .03, .086);
+      break; }
+    case 'levent':   // Levent: a red cap wound with the player's cloth, its end hanging at the side
+      put(h, { r: M.madder, t: T }, 'levc', [[.08, .1], [.095, .122], [.14, .13], [.18, .112], [.18, .092], [.26, .085], [.285, .06], [.29, 0]], 9, (i) => i < 3 ? 't' : 'r', { jit: .12 });
+      bx(h, T, .05, .2, .02, .115, -.08, -.03).rotation.z = .12; bx(h, M.gold, .03, .03, .02, 0, .125, .125);
+      break;
     case 'steppe': put(h, { c: T, f: D.brim, g: D.trim }, 'step', [[-.03, .118, .11, -.015], [.08, .112, .11, -.008], [.095, .12], [.15, .122], [.165, .1], [.27, .06], [.35, .02], [.37, 0]], 8, (i, j) => i === 0 && (j < 2 || j > 6) ? null : i < 1 ? 'c' : i < 4 ? 'f' : i > 5 ? 'g' : 'c', { jit: .12, both: true }); break;
     case 'xbow': helm(h, D, c, { nose: 1, neck: M.leather }); put(h, { t: T }, 'wrapx', [[.09, .112], [.105, .122], [.14, .122], [.155, .106]], 8, 't', { jit: .14 }); break;
     case 'sivri': helm(h, D, c, { neck: D.plate2, turban: A >= 3 ? M.white : null, crest: k.plume || A === 2 }); break;
@@ -296,8 +304,14 @@ const WEAR = {
   musketeer: { kaftan: 1, head: 'bork', long: 1, mantle: 1 }, yeniceri: { kaftan: 1, head: 'bork', long: 1, cape: 1 }, rifleman: { head: 'wolf', wolf: 1 },
   lightcav: { head: 'hood', mantle: 1 }, atliokcu: { head: 'steppe', mantle: 1 }, knight: { arm: 2, head: 'sivri', cape: 1, plate: 1 },
   cuirassier: { arm: 2, head: 'sivri', cape: 1, plate: 1 }, atliyeniceri: { kaftan: 1, head: 'bork', cape: 1 },
+  kormos: { ghost: 1, head: 'ghost', long: 1, cape: 1, fur: 1 }, levent: { head: 'levent', cape: 0, mantle: 0, sea: 1 },
   karakam: { robe: 1, head: 'kamcap', mantle: 1, long: 1 }, baksi: { robe: 1, head: 'kamcap', long: 1, mantle: 1 },
 };
+let GH = null, SM = null;
+const ghostMats = () => GH || (GH = { g: H.mat(0x8c9a92, 1), d: H.mat(0x46534f, 1), b: H.mat(0xcfcdb8, .95), e: H.mat(0x9ff0d0, .5, 0, 0x3fd0a0) });
+let ER = null;
+const erlikMats = () => ER || (ER = { r: H.mat(0x6b2f2c, .95), rd: H.mat(0x4a2326, .95), i: H.mat(0x5d6470, .7, .15), i2: H.mat(0x7f8894, .65, .15), h: H.mat(0x35323a, .95), h2: H.mat(0x77727c, .95), sk: H.mat(0xa3aea4, .95), fl: H.mat(0x4a4245, .95), fd: H.mat(0x363034, .95) });
+const seaMats = () => SM || (SM = { w: H.mat(0xc9bd9f, .95), b: H.mat(0x35556b, .95) });
 export const dressed = (type, k) => !!(k && (k.villager || k.healer || WEAR[type]));
 const TOOLS = ['axe', 'pick', 'hoe', 'hammer'];
 
@@ -310,13 +324,15 @@ export function dressHuman(g, color, type, k, P, AR) {
   if (W.robe) { coat = M.robe; coat2 = M.robed; trim = type === 'baksi' ? M.madder : M.bone; leg = M.robed; }
   if (W.dark) { coat = D.leg; coat2 = M.robe; }
   if (W.wolf) { coat = M.wolfd; coat2 = M.wolfd; trim = M.wolf; }
+  if (W.ghost) { const q = ghostMats(); coat = q.g; coat2 = q.d; trim = q.b; leg = q.d; }   // Körmös: ashen grave cloth
+  if (W.sea) { const q = seaMats(); coat = q.w; coat2 = q.w; leg = q.b; trim = M.madder; }   // Levent: a linen shirt, wide sea-blue trousers
   if (V && A === 4) coat2 = D.coat;
   const m = { coat, trim, leg, boot: D.boot, cuff: M.leather, sleeve: coat2, p1: D.plate, p2: D.plate2, t: team };
   P.legL = piv(g, .075, .38, 0); P.legR = piv(g, -.075, .38, 0); legs(P, m);
   P.torso = piv(g, 0, .38, 0); torso(P, m, W.long, !W.arm);
   if (W.arm) lamellar(P, D, W.arm > 1);
   sash(P, team, D.band);
-  P.head = piv(P.torso, 0, .37, 0); face(P, V);
+  P.head = piv(P.torso, 0, .37, 0); if (!W.ghost) face(P, V);
   P.armL = piv(P.torso, .2, .33, 0); P.armR = piv(P.torso, -.2, .33, 0);
   arms(P, { ...m, cuff: W.arm ? D.plate2 : V ? M.skin : M.leather, trim: V ? coat2 : trim }, W.plate);
   if (W.cape) cape(P, { t: team, trim: W.kaftan ? M.gold : trim });
@@ -447,6 +463,7 @@ function beastMats() {
     w: M.wolf, wd: M.wolfd, wl: mat(0xb5ab98, 1), amber: mat(0xffc04a, .5, 0, 0x664000), k: M.black, gold: M.gold, bone: M.bone,
     skin: mat(0x9c7852, .92), skind: mat(0x7e5e40, .95), hide: M.fur, hided: M.furd, wood: M.woodd, iron: M.irond,
     s: mat(0x5d6b3c, .85), sd: mat(0x434e2d, .9), sb: mat(0xb49a62, .9), sm: M.madder, venom: mat(0xa6e05a, .45, 0, 0x3a8f1a),
+    sk: mat(0x59605c, .95),
     e: mat(0x3f7466, .85), ed: mat(0x2b5148, .9), eb: mat(0xb9924a, .75, .1), el: mat(0x5a9080, .85), fire: M.fire, hair: mat(0x231a14, .95), face: M.skin,
   });
 }
@@ -532,6 +549,114 @@ export function dressSahmaran(g, color, P, A) {
   for (const a of [P.armL, P.armR]) put(a, m, 'sarm', [[-.36, .022, .028], [-.3, .028], [-.29, .036], [-.22, .038], [-.22, .032], [-.1, .036], [-.09, .044], [-.05, .046], [-.05, .04], [.02, .044], [.045, 0]], 6, (i) => i > 1 && i < 4 || i > 5 && i < 8 ? 'g' : 'face', { jit: .06, cap: 'b' });
   sp(P.armR, m.venom, .055, 0, -.41, .04);
 }
+// Erlik Han: the lord of the underworld on his black bull (2026-12-23, owner: "erliği daha görkemli bir şey yapalım"; in
+// the tales he rides a black bull). The bull in iron and the player's cloth, cold fire at its hooves; on it the horned lord
+// before a sunburst of ribs, the staff that calls the dead in his hand, three lost souls circling him
+export function dressErlik(g, color, P, A) {
+  const { piv, bx, sp } = H, D = AGE[A], q = beastMats(), gh = ghostMats(), e = erlikMats(), m = { ...q, r: e.r, rd: e.rd, i: e.i, i2: e.i2, t: teamCloth(color), g: A >= 3 ? M.gold : D.band, b: M.bone, f: gh.e, c: e.h, h2: e.h2, sk: e.sk, fl: e.fl, fd: e.fd };
+  P.mount = piv(g, 0, 0, 0); const B = P.mount;
+  // the bull: a heavy body rising to the hump of its shoulders
+  put(B, m, ...snake('ebbody', [[0, .62, -.7, .06, 1], [0, .63, -.63, .2, 1.1], [0, .64, -.42, .275, 1.1], [0, .61, -.12, .285, 1.1], [0, .68, .15, .335, 1.18], [0, .74, .36, .31, 1.2], [0, .74, .52, .2, 1.15]], 9, (i, j) => (i * 2 + j) % 3 ? 'fl' : 'fd', { cap: 'bt', jit: .12 }));
+  // the player's cloth over its back with a golden hem, an iron breast and crupper
+  put(B, m, ...snake('ebcloth', [[0, .64, -.6, .24, 1.14], [0, .65, -.42, .3, 1.14], [0, .62, -.12, .312, 1.14], [0, .68, .1, .345, 1.2]], 10, (i, j) => j === 4 || j === 5 ? 'rd' : 't', { from: -1.95, to: 1.95, both: true, jit: .1 }));
+  for (const s of [1, -1]) {
+    for (let i = 0; i < 4; i++) { const z = -.5 + i * .165; put(B, m, 'ebfr' + i + s, [[.2 + (i % 2) * .05, .004, .004, z, s * .3], [.31 + (i % 2) * .04, .014, .07, z, s * .315], [.6, .016, .08, z, s * .305]], 4, i % 2 ? 'rd' : 't', { jit: .06 }); sp(B, m.g, .026, s * .31, .19 + (i % 2) * .05, z); }   // hanging tongues of the cloth, a gold bead on each
+  }
+  put(B, m, ...snake('ebiron', [[0, .7, .17, .355, 1.19], [0, .74, .29, .345, 1.2], [0, .745, .42, .3, 1.2], [0, .74, .54, .215, 1.17]], 9, (i, j) => i === 0 ? 'g' : (i + j) % 2 ? 'i' : 'i2', { jit: .08, both: true, from: .7, to: TAU - .7 }));
+  for (const [x, y] of [[0, .5], [.17, .58], [-.17, .58]]) { sp(B, m.b, .07, x, y, .6 - Math.abs(x) * .5); for (const s of [1, -1]) sp(B, m.f, .017, x + s * .026, y + .014, .662 - Math.abs(x) * .5); }   // three skulls at its breast
+  P.ml = [[.2, .34], [-.2, .34], [.19, -.48], [-.19, -.48]].map(([x, z], k) => {
+    const l = piv(B, x, .55, z), back = k > 1;
+    put(l, m, back ? 'eblegb' : 'eblegf', back ? [[-.55, .1, .11, .02], [-.46, .085, .095, .01], [-.45, .07, .075, 0], [-.3, .068, .075, -.03], [-.16, .105, .13, -.01], [.08, .13, .2, .02]] : [[-.55, .1, .11, .015], [-.46, .086, .095, .01], [-.45, .072, .076, .0], [-.28, .074, .08, .0], [-.12, .115, .13, 0], [.08, .14, .18, 0]], 7, (i, j) => i === 0 ? 'i' : (i + j) % 2 ? 'fl' : 'fd', { cap: 'b', jit: .1 });
+    put(l, m, 'ebhoof', [[-.49, .1, .11, .01], [-.42, .125, .135, 0], [-.3, .004, .004, -.06]], 7, (i, j) => j % 2 ? 'f' : null, { both: true, jit: .2 });   // cold fire at the hoof
+    return l;
+  });
+  P.mhead = piv(B, 0, .8, .5); P.mhead.scale.setScalar(1.22); const hd = P.mhead;
+  put(hd, m, ...snake('ebneck', [[0, -.02, -.06, .2, 1.2], [0, .02, .1, .175, 1.25], [0, .0, .22, .14, 1.15]], 8, (i, j) => (i + j) % 2 ? 'fd' : 'fl', { jit: .14 }));
+  put(hd, m, ...snake('ebhead', [[0, .02, .16, .1, 1.1], [0, .0, .25, .135, 1.05], [0, -.07, .38, .11, 1.05], [0, -.15, .5, .083, 1], [0, -.19, .57, .09, .9], [0, -.205, .61, .05, .8]], 8, (i, j) => (i + j) % 2 ? 'fl' : 'fd', { cap: 't', jit: .1 }));
+  put(hd, m, ...snake('ebmask', [[0, .03, .24, .14, 1.12], [0, -.04, .37, .118, 1.12], [0, -.125, .5, .09, 1.1]], 8, (i, j) => i === 0 && (j === 0 || j === 7) ? 'g' : 'i2', { from: -1.0, to: 1.0, both: true, jit: .08 }));   // an iron mask down its face
+  sp(hd, m.f, .03, 0, .115, .36);
+  for (const s of [1, -1]) {
+    sp(hd, m.f, .034, s * .108, .02, .345); sp(hd, m.f, .017, s * .045, -.17, .625);
+    put(hd, m, ...snake('ebhorn' + s, [[s * .08, .08, .24, .066], [s * .22, .1, .2, .066], [s * .39, .15, .2, .055], [s * .5, .3, .24, .04], [s * .49, .47, .33, .022], [s * .42, .57, .42, .002]], 7, (i) => i === 0 ? 'g' : i === 2 ? 'i' : i > 3 ? 'c' : 'b', { up: [0, 0, 1], jit: .08 }));
+    put(hd, m, ...snake('ebear' + s, [[s * .11, .04, .2, .02], [s * .2, .0, .16, .035, .5], [s * .27, -.05, .13, .003]], 5, 'fd', { up: [0, 0, 1] }));
+  }
+  { const r = H.mk(new THREE.TorusGeometry(.045, .012, 5, 8), hd, m.g, 1, 1, 1, 0, -.27, .6); r.rotation.x = -.35; }
+  for (let i = 0; i < 6; i++) put(hd, m, 'ebmane' + i, [[.08 + (i % 2) * .02, .055, .05, .15 - i * .085], [.17, .045, .04, .13 - i * .085], [.28 - Math.abs(i - 2) * .012, .003, .003, .06 - i * .085]], 5, i % 2 ? 'c' : 'h2', { jit: .15 }, 0, .07, 0);
+  put(hd, m, 'ebdew', [[-.34, .004, .004, .16], [-.24, .05, .08, .13], [-.08, .06, .12, .1]], 6, 'fd', { jit: .1 });
+  P.mtail = piv(B, 0, .74, -.62);
+  put(P.mtail, m, ...snake('ebtail', [[0, 0, 0, .04], [0, -.08, -.12, .03], [0, -.26, -.18, .022], [0, -.4, -.17, .02]], 5, 'fd', { up: [1, 0, 0] })); put(P.mtail, m, 'ebtuft', [[-.6, .004, .004, -.13], [-.5, .05, .05, -.16], [-.38, .02, .02, -.17]], 6, (i, j) => j % 2 ? 'c' : 'f', { jit: .1 });
+  // the saddle and the sunburst of ribs behind him, a cold flame on every other point
+  put(B, m, 'ebsad', [[.86, .2, .24, -.12], [.95, .19, .22, -.12], [1.0, .14, .17, -.12]], 9, (i) => i ? 'rd' : 'g', { cap: 't', jit: .06 });
+  // the lord
+  P.legL = piv(B, .17, .95, .0); P.legR = piv(B, -.17, .95, .0);
+  for (const [l, s] of [[P.legL, 1], [P.legR, -1]]) put(l, m, ...snake('erbleg' + s, [[0, .02, -.02, .09], [s * .1, -.05, .14, .085], [s * .115, -.24, .17, .06], [s * .115, -.4, .15, .055], [s * .115, -.43, .24, .04]], 6, (i) => i < 2 ? 'r' : i === 2 ? 'i2' : 'i', { up: [0, 0, 1], cap: 't', jit: .08 }));
+  P.torso = piv(B, 0, .99, -.08);   // (on the bull: he rises and sways with it)
+  const T = P.torso;
+  put(T, m, 'errobe2', [[-.2, .27, .26], [-.1, .235, .215], [.02, .165, .13]], 12, (i, j) => i === 0 && j % 2 ? 'g' : (i + j) % 2 ? 'r' : 'rd', { jit: .14, both: true });
+  put(T, m, 'erbody', [[-.02, .165, .13], [.1, .17, .13], [.22, .205, .135], [.33, .2, .115], [.39, .08, .075]], 10, (i, j) => (i + j) % 2 ? 'i' : 'rd', { jit: .06, soft: .3 });
+  put(T, m, 'erplate', [[.06, .182, .142], [.13, .176, .136], [.12, .196, .146], [.2, .2, .14], [.19, .214, .146], [.28, .21, .13]], 10, (i, j) => i % 2 ? null : j % 2 ? 'i' : 'i2', { jit: .1, soft: .3, both: true });
+  put(T, m, 'ersash', [[-.03, .172, .14], [.03, .176, .144], [.055, .168, .136]], 10, 'g', { jit: .1 });
+  sp(T, m.b, .06, 0, .01, .15); for (const s of [1, -1]) sp(T, m.f, .013, s * .02, .02, .205);   // a skull at the belt
+  put(T, m, 'ercape2', [{ y: -.3, x: .33, z: .3, cz: -.56, s: .8 }, { y: -.2, x: .33, z: .3, cz: -.46, s: .9 }, { y: -.02, x: .29, z: .24, cz: -.27 }, { y: .2, x: .25, z: .18, cz: -.08 }, { y: .37, x: .19, z: .125 }], 9, (i, j) => i === 0 ? 'g' : j === 4 ? 'rd' : 't', { from: 1.25, to: TAU - 1.25, both: true, jit: .12 });   // his cloak falls over the bull's back
+  put(T, m, 'erfur', [[.27, .27, .19], [.31, .275, .19], [.4, .19, .14], [.45, .1, .1]], 11, (i, j) => j % 2 ? 'c' : 'h2', { jit: .26, both: true });
+  for (const s of [1, -1]) for (const [k, L] of [[0, .16], [1, .12]]) put(T, m, ...tube('ershorn' + s + k, [[s * (.2 + k * .05), .36 - k * .04, -.02, .035], [s * (.27 + k * .06), .42 - k * .02, -.03, .024], [s * (.29 + k * .07), .42 + L, -.01, .003]], 5, 'b'));   // horns at the shoulders
+  // behind him a golden crescent with its horns up, seven great ribs fanning out of it, a cold flame on three of them
+  { const p = []; for (let i = 0; i <= 14; i++) { const u = i / 7 - 1, a = PI + u * 2.35; p.push([Math.sin(a) * .5, .5 + Math.cos(a) * .5, -.27, .012 + .075 * Math.pow(1 - Math.abs(u), .7), .5]); } put(T, m, ...snake('ercres', p, 6, (i) => i === 0 || i === 13 ? 'b' : 'g', { up: [0, 0, 1], jit: .1 })); }
+  for (let i = 0; i < 7; i++) {
+    const a = (i - 3) * .42, L = 1.12 - Math.abs(i - 3) * .07, pt = (r, z, w) => [Math.sin(a) * r, .3 + Math.cos(a) * r, z, w];
+    put(T, m, ...snake('ersun' + i, [pt(.22, -.24, .04), pt(.45, -.3, .058), pt(.74, -.33, .044), pt(L * .9, -.27, .024), pt(L, -.18, .003)], 6, (k) => k > 2 ? 'c' : 'b', { up: [0, 0, 1], jit: .08 }));
+    if (i === 1 || i === 3 || i === 5) { const q = pt(L * .93, -.24, 0); put(T, m, 'ersunf', [[-.06, .025], [.03, .062], [.13, .038], [.25, .003]], 6, 'f', { jit: .2 }, q[0], q[1], q[2]); }
+  }
+  P.head = piv(T, 0, .39, .02); P.head.scale.setScalar(1.5);
+  put(P.head, m, 'erhead', [[-.02, .06, .06, .01], [.03, .085, .085, .008], [.1, .094, .094], [.17, .086, .088], [.2, .05, .05]], 9, (i, j) => 'sk', { jit: .05 });
+  for (const s of [1, -1]) { sp(P.head, m.f, .021, s * .037, .105, .088); put(P.head, m, 'erbrow' + s, [{ y: .135, cz: .092, x: .035, z: .012, t: .2, cx: s * .036 }, { y: .15, cz: .085, x: .03, z: .01, t: .2, cx: s * .042 }], 4, 'c', { cap: 'bt' }); }
+  bx(P.head, m.sk, .024, .05, .03, 0, .06, .092);
+  for (const s of [1, -1]) put(P.head, m, ...tube('ermou' + s, [[s * .008, .05, .1, .014], [s * .06, .04, .098, .014], [s * .1, -.03, .085, .008], [s * .115, -.1, .08, .002]], 4, 'c'));
+  for (const s of [1, -1]) put(P.head, m, ...tube('erbeard' + s, [[s * .03, .03, .07, .05], [s * .035, -.06, .09, .045], [s * .05, -.17, .12, .032], [s * .07, -.29, .135, .004]], 6, (i) => i % 2 ? 'h2' : 'c', { jit: .2 }));   // the forked beard
+  put(P.head, m, 'erhair', [[-.2, .1, .04, -.1], [-.05, .115, .07, -.06], [.1, .1, .1, -.015], [.16, .098, .1, -.01]], 8, (i, j) => j < 2 || j > 6 ? null : 'c', { both: true, jit: .2 });
+  put(P.head, m, 'ercrown', [[.135, .104], [.165, .112], [.2, .104], [.235, .11]], 10, (i, j) => i === 2 && j % 2 ? null : i === 0 ? 'g' : 'i', { both: true, jit: .08 });
+  sp(P.head, m.f, .024, 0, .17, .112);
+  for (const s of [1, -1]) put(P.head, m, ...tube('erhorn' + s, [[s * .07, .18, .0, .036], [s * .17, .21, .01, .034], [s * .235, .3, .03, .024], [s * .22, .42, .06, .012], [s * .19, .47, .08, .002]], 7, (i) => i < 1 ? 'g' : i > 2 ? 'c' : 'b'));   // bull horns
+  P.armL = piv(P.torso, .235, .32, 0); P.armR = piv(P.torso, -.235, .32, 0);
+  for (const a of [P.armL, P.armR]) put(a, m, 'erarm', [[-.42, .03, .035], [-.36, .04, .042], [-.34, .085, .09], [-.3, .08, .085], [-.14, .066, .07], [-.05, .08, .085], [.04, .07], [.06, 0]], 7, (i) => i < 1 ? 'sk' : i === 1 ? 'g' : i < 4 ? 'r' : 'i', { jit: .08, cap: 'b' });
+  // the staff of the dead: its own pivot in his fist, so it stands upright however he holds his arm; its foot rests on the stirrup
+  P.staffP = piv(P.armR, 0, -.38, .05); P.staffP.rotation.order = 'ZXY';   // (undoes the arm's turn exactly)
+  const F = P.staffP;
+  put(F, m, 'erstaff', [[-.42, .018], [.5, .02], [1.0, .018]], 6, 'c', { cap: 'b', jit: .1 });
+  for (const y of [-.08, .1, .8]) put(F, m, 'erstg', [[y, .027], [y + .035, .027]], 6, 'g', { cap: 'bt' });
+  put(F, m, 'erskull', [[.96, .03], [1.0, .05, .055], [1.06, .07, .078], [1.13, .062, .07], [1.16, 0]], 8, 'b', { jit: .06 });
+  for (const s of [1, -1]) { sp(F, m.f, .02, s * .026, 1.055, .068); put(F, m, ...tube('ersth' + s, [[s * .05, 1.08, 0, .018], [s * .12, 1.12, 0, .014], [s * .13, 1.22, .01, .002]], 5, 'c')); }
+  put(F, m, 'erfire', [[1.16, .035], [1.22, .055], [1.3, .035], [1.38, .003]], 6, 'f', { jit: .25 });
+  // the reins, from the bull's muzzle round its neck to his left hand
+  for (const s of [1, -1]) put(hd, m, ...snake('errein' + s, [[s * .1, -.16, .5, .011], [s * .15, -.05, .32, .011], [s * .24, .1, .12, .011], [s * .16, .2, -.06, .011], [.09, .245, -.17, .011]], 4, 'g'));
+  // three lost souls circle him
+  P.orbs = piv(g, 0, 1.3, 0);
+  for (let i = 0; i < 3; i++) {
+    const a = i * TAU / 3, o = piv(P.orbs, Math.sin(a) * 1.02, (i - 1) * .16 - .1, Math.cos(a) * 1.02); o.rotation.y = a + PI / 2; o.scale.setScalar(1.35);
+    put(o, m, 'ersoul', [[-.07, .03, .035, .02], [-.03, .045, .055, .01], [.03, .065, .07], [.08, .045, .05], [.1, 0]], 7, 'b', { jit: .06 });
+    for (const s of [1, -1]) sp(o, m.f, .02, s * .028, .015, .06); put(o, m, ...snake('ersoult', [[0, 0, -.04, .055], [0, .02, -.16, .04], [0, -.02, -.28, .022], [0, .02, -.4, .002]], 5, 'f', { jit: .2 }));
+  }
+}
+// Körmös: a spirit Erlik Han calls up (2026-12-23: they carry his fight now, so they look the part). No legs: a torn shroud
+// that thins into cold flame, a horned skull in a hood, a blade of bone; the player's colour on sash and shoulders
+export function dressKormos(g, color, P) {
+  const { piv, sp } = H, gh = ghostMats(), m = { g: gh.g, d: gh.d, b: gh.b, f: gh.e, t: teamCloth(color), k: H.mat(0x2c3836, 1) };
+  P.legL = piv(g, .08, .38, 0); P.legR = piv(g, -.08, .38, 0); P.torso = piv(g, 0, .38, 0); const T = P.torso;
+  put(T, m, ...snake('kotail', [[0, .06, 0, .15, .85], [0, -.06, -.02, .15, .85], [0, -.17, -.07, .115, .85], [0, -.25, -.16, .07], [0, -.27, -.28, .035], [0, -.22, -.38, .002]], 8, (i, j) => i > 2 ? 'f' : (i + j) % 2 ? 'd' : 'k', { jit: .2, up: [0, 0, 1] }));
+  for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .3, x = Math.sin(a), z = Math.cos(a); put(T, m, ...snake('korag' + i, [[x * .13, .0, z * .11, .04, .3], [x * .17, -.13, z * .14 - .03, .035, .3], [x * .15, -.25 - (i % 2) * .05, z * .12 - .1, .002]], 4, i % 2 ? 'g' : 'd', { jit: .12 })); }
+  put(T, m, 'kobody', [[.0, .145, .12], [.14, .125, .1], [.27, .18, .12], [.35, .15, .1], [.4, .06, .06]], 9, (i, j) => (i + j) % 2 ? 'd' : 'k', { jit: .1 });
+  for (let k = 0; k < 3; k++) for (const s of [1, -1]) put(T, m, ...snake('korib' + k + s, [[0, .27 - k * .06, .125 - k * .008, .012], [s * .07, .285 - k * .06, .115 - k * .008, .012], [s * .125, .26 - k * .06, .06, .004]], 4, 'b'));   // bare ribs
+  put(T, m, 'kosash', [[.02, .152, .127], [.08, .146, .122]], 9, 't', { jit: .1 });
+  put(T, m, 'koshl', [[.26, .235, .15], [.31, .22, .15], [.39, .1, .09]], 9, (i, j) => j % 2 ? 't' : 'g', { jit: .22, both: true });
+  P.head = piv(T, 0, .39, 0); P.head.scale.setScalar(1); const h = P.head;
+  put(h, m, 'koskull', [[-.02, .045, .05, .03], [.03, .062, .07, .03], [.1, .085, .095, .02], [.17, .075, .085, .01], [.21, 0]], 8, 'b', { jit: .06, cap: 'b' });
+  put(h, m, 'kohood', [{ y: -.05, x: .13, z: .11, cz: -.02 }, { y: .08, x: .125, z: .125, cz: -.02 }, { y: .2, x: .09, z: .1, cz: -.03 }, { y: .27, x: .02, z: .03, cz: -.08 }], 9, (i, j) => (i + j) % 2 ? 'd' : 'k', { from: .75, to: TAU - .75, both: true, jit: .1 });
+  for (const s of [1, -1]) { sp(h, m.f, .024, s * .036, .1, .098); put(h, m, ...snake('kohorn' + s, [[s * .07, .16, 0, .024], [s * .13, .2, .01, .018], [s * .14, .3, .03, .002]], 5, 'b')); }
+  P.armL = piv(T, .2, .33, 0); P.armR = piv(T, -.2, .33, 0);
+  for (const a of [P.armL, P.armR]) { put(a, m, 'koarm', [[-.24, .085, .09], [-.1, .055, .06], [.04, .05], [.06, 0]], 6, (i, j) => (i + j) % 2 ? 'd' : 'g', { jit: .18, both: true }); put(a, m, 'kohand', [[-.36, .02], [-.31, .035], [-.2, .02]], 5, 'b', { cap: 'b' }); }
+  put(P.armR, m, ...snake('koblade', [[0, -.33, -.05, .016, 1], [0, -.33, .1, .02, .5], [0, -.3, .3, .036, .3], [0, -.2, .47, .028, .3], [0, -.07, .55, .001]], 5, (i) => i ? 'b' : 'k', { up: [1, 0, 0] }));
+  put(P.armL, m, 'kohandf', [[-.44, .015], [-.39, .05], [-.33, .035], [-.25, .002]], 5, 'f', { jit: .25 });
+}
 // Evren: the dragon serpent coiled round the sky, the player's colour on its wings and the ribbon at its throat
 export function dressEvren(g, color, P, A) {
   const { piv, bx, sp } = H, D = AGE[A], q = beastMats(), m = { ...q, a: q.e, b: q.ed, c: q.el, aB: q.eb, ab: q.eb, t: teamCloth(color), g: A >= 3 ? M.gold : D.band };
@@ -603,6 +728,58 @@ const lash = (p, x, y, z, w, h = .05) => H.bx(p, M.rope, w, h, w, x, y, z);   //
 export function dressSiege(type, g, color, P, A) {
   const { piv, bx, cn, sp } = H, team = teamCloth(color), D = AGE[A], iron = A >= 2;
   const roll = (r, hw, z1, z2) => { P.wheels = [[-hw, z1], [hw, z1], [-hw, z2], [hw, z2]].map(([x, z]) => wheel(g, x, r, z, r, iron)); for (const z of [z1, z2]) beam(g, M.woodd, [-hw, r, z], [hw, r, z], .05); };
+  if (type === 'demirkoc') {   // Demir Koçbaşı: the ram under iron plates, riveted, spikes along the ridge
+    dressSiege('ram', g, color, P, A);
+    const w = .94, h = .36, d = 1.36, a = Math.atan2(h, w / 2), L = Math.hypot(h, w / 2);
+    for (const s of [1, -1]) for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) {
+      const t = (i + .5) / 2, p = piv(g, s * w / 2 * (1 - t), .775 + h * t, -d / 2 + d * (j + .5) / 4); p.rotation.z = s * -a + s * .06;
+      bx(p, (i + j) % 2 ? M.iron : M.irond, L / 2 * 1.12, .03, d / 4 * .95, 0, 0, 0); bx(p, D.band, .03, .045, .03, L * .16, 0, 0);
+    }
+    for (let i = 0; i < 5; i++) cn(g, M.irond, .04, .17, 0, 1.13, -.56 + i * .28);
+    for (const s of [1, -1]) { bx(g, M.irond, .03, .3, 1.16, s * .325, .3, 0); bx(g, team, .036, .1, .9, s * .33, .45, 0); }
+    return;
+  }
+  if (type === 'okaraba' || type === 'gokates') {
+    const gok = type === 'gokates', nx = gok ? 6 : 5, ny = gok ? 4 : 2, W = gok ? .72 : .66, hh = gok ? .46 : .24;
+    roll(.18, .38, .4, -.4); bed(g, .56, 1.05, .19);
+    for (const s of [1, -1]) { beam(g, M.wood, [s * .27, .24, -.34], [s * .27, gok ? .74 : .62, .1], .06); beam(g, M.woodd, [s * .27, .24, .36], [s * .27, gok ? .7 : .58, .1], .06); lash(g, s * .27, gok ? .64 : .52, .1, .085); }
+    // the rack: a box of arrow holes tilted up, every hole with its arrow
+    const r = piv(g, 0, gok ? .72 : .6, .1); r.rotation.x = gok ? -.42 : -.24;
+    for (const s of [1, -1]) bx(r, M.woodd, .04, hh, .62, s * W / 2, 0, 0);
+    bx(r, M.wood, W, .04, .62, 0, 0, 0); bx(r, gok ? M.madder : M.woodl, W + .04, .04, .62, 0, hh, 0);
+    bx(r, M.woodd, W, hh, .03, 0, 0, -.2);
+    if (gok) { bx(r, M.gold, W + .06, .05, .05, 0, hh, .3); bx(r, M.gold, W + .06, .05, .05, 0, -.02, .3); bx(r, D.trim, W + .05, .045, .05, 0, hh, -.3); }
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const x = (i - (nx - 1) / 2) * (W - .1) / (nx - 1), y = .07 + j * (hh - .1) / Math.max(1, ny - 1);
+      bx(r, M.woodl, .016, .016, .6, x, y, .12); if (gok) sp(r, M.fire, .035, x, y + .01, .42); else mkTip(r, D.blade, x, y + .008, .42);
+      if (!gok) bx(r, M.white, .035, .01, .09, x, y + .006, -.22);
+    }
+    if (!gok) for (let j = 0; j < 2; j++) { const y = .08 + j * .15, b = [[-.62, y, .1, .014], [-.42, y, .24, .026], [0, y, .34, .032], [.42, y, .24, .026], [.62, y, .1, .014]]; put(r, { w: M.woodd, r: M.rope }, ...snake('okb' + j, b.map(q => [...q, .8]), 5, (i) => i === 1 || i === 2 ? 'w' : 'r', { cap: 'bt', jit: .08 })); for (const s of [1, -1]) beam(r, M.furl, [s * .6, y, .1], [0, y, -.18], .01); }
+    bx(g, team, .5, .17, .02, 0, .26, .56); bx(g, D.trim, .51, .03, .026, 0, .25, .56);
+    for (const s of [1, -1]) bx(g, team, .016, gok ? .3 : .16, .44, s * (W / 2 + .03), gok ? .76 : .62, .06);
+    if (gok) for (const s of [1, -1]) { beam(g, M.woodl, [s * .3, .3, -.5], [s * .3, 1.5, -.5], .022); bx(g, team, .012, .2, .26, s * .3, 1.28, -.64); }
+    P.arm = piv(g, 0, .48, -.58);
+    const a = piv(P.arm, 0, 0, 0); a.rotation.z = PI / 2;
+    put(a, { w: M.wood, i: D.band, r: M.rope }, 'winch', [[-.2, .03], [-.13, .03], [-.13, .13], [-.09, .13], [-.09, .05], [.09, .05], [.09, .13], [.13, .13], [.13, .03], [.2, .03]], 8, (i) => i === 2 || i === 6 ? 'i' : i === 4 ? 'r' : 'w', { cap: 'bt', soft: .2 });
+    for (const s of [1, -1]) beam(g, M.wood, [s * .2, .24, -.5], [s * .2, .5, -.58], .045);
+    P.arm.rotation.x = -.4; return;
+  }
+  if (type === 'neftatan') {   // Neftatan: a bronze kettle of naphtha on wheels, a dragon's mouth in front, bellows behind (P.arm pumps them)
+    roll(.18, .37, .42, -.42); bed(g, .54, 1.15, .19);
+    const k = piv(g, 0, .56, -.05); k.rotation.x = PI / 2;
+    put(k, { b: M.bronze, d: D.band, i: M.irond }, 'nkettle', [[-.38, 0], [-.37, .14], [-.3, .24], [-.22, .27], [-.22, .285], [-.16, .285], [-.16, .27], [.12, .27], [.12, .285], [.18, .285], [.18, .27], [.28, .22], [.36, .12], [.4, .1]], 12, (i) => i === 3 || i === 4 || i === 5 || (i > 6 && i < 10) ? 'i' : 'b', { jit: .06, soft: .4 });
+    for (const z of [-.24, .14]) bx(g, M.woodd, .5, .14, .08, 0, .23, z);
+    put(g, { b: M.bronze, d: M.irond }, ...tube('nneck', [[0, .56, .3, .1], [0, .6, .46, .075], [0, .68, .6, .07], [0, .7, .74, .085], [0, .69, .86, .07], [0, .68, .92, .055]], 8, (i) => i === 4 ? 'd' : 'b', { jit: .06 }));
+    for (const s of [1, -1]) { put(g, { b: M.bone }, ...tube('nhorn' + s, [[s * .05, .76, .7, .022], [s * .1, .85, .62, .016], [s * .11, .92, .5, .003]], 5, 'b')); sp(g, M.fire, .022, s * .065, .745, .8); }
+    put(g, { f: M.fire }, ...tube('nflame', [[0, .68, .9, .03], [0, .69, .99, .055], [0, .71, 1.08, .03], [0, .74, 1.16, .003]], 6, 'f', { jit: .3 }));
+    cn(g, M.irond, .06, .12, 0, .82, -.05); bx(g, M.irond, .1, .05, .1, 0, .8, -.05);
+    for (const [x, z] of [[-.2, -.46], [.2, -.46]]) { const j = piv(g, x, .24, z); put(j, { c: M.leather, r: M.rope }, 'njar', [[0, .05], [.05, .085], [.14, .08], [.19, .045], [.22, .055]], 7, (i) => i > 2 ? 'r' : 'c', { cap: 'bt', jit: .1 }); }
+    P.arm = piv(g, 0, .58, -.46);
+    put(P.arm, { l: M.leather, w: M.woodd }, 'nbel', [{ y: 0, cz: -.02, x: .06, z: .05 }, { y: .05, cz: -.1, x: .15, z: .1 }, { y: .1, cz: -.24, x: .17, z: .12 }, { y: .13, cz: -.32, x: .05, z: .05 }], 6, (i) => i === 1 ? 'l' : 'w', { cap: 'bt', jit: .1 });
+    beam(P.arm, M.woodl, [0, .14, -.22], [0, .34, -.5], .03);
+    bx(g, team, .46, .16, .02, 0, .26, .62); bx(g, D.trim, .47, .03, .026, 0, .25, .62); for (const s of [1, -1]) bx(g, team, .016, .12, .7, s * .29, .2, 0);
+    P.arm.rotation.x = -.4; return;
+  }
   if (type === 'ram') {
     roll(.17, .36, .42, -.42); bed(g, .6, 1.2, .18);
     for (const s of [1, -1]) {

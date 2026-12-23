@@ -159,6 +159,13 @@ const KINDS = {
   bspark:    { n: 4,  c: [0xffe070, 0xffb040, 0xffffff], sp: 2.4, up: 2.0, g: 9,   life: [0.15, 0.35], size: [0.04, 0.08], drag: 1,  grow: 0,   add: true,  a: 1,    spread: 0.03 },
   // fishing boat: small water splashes where the net dips
   splash:    { n: 7,  c: [0xdcf4ff, 0x9ed8f2, 0xffffff], sp: 1.4, up: 2.2, g: 9,   life: [0.25, 0.55], size: [0.09, 0.18], drag: 1.4, grow: 0.4, add: false, a: 0.85, spread: 0.18 },
+  // naphtha landing, the dead rising for Erlik
+  fire:      { n: 9,  c: [0xffb040, 0xff6a20, 0xffe08a, 0xff3a10], sp: 1.6, up: 2.0, g: -0.5, life: [0.3, 0.75], size: [0.16, 0.34], drag: 1.4, a: 0.9, add: true, grow: 0.4 },
+  soul:      { n: 18, c: [0x9ff0d0, 0x4fd3a8, 0xd8fff0], sp: 0.8, up: 2.6, g: -0.6, life: [0.6, 1.4], size: [0.1, 0.22], drag: 1.2, a: 0.85, add: true, grow: 0.3 },
+  // the ground opening for the dead: tall cold flames, solid enough to read in daylight
+  coldfire:  { n: 18, c: [0x4fe0b4, 0x2fb890, 0xa8ffe4, 0x1f8f74], sp: 0.5, up: 3.4, g: -0.4, life: [0.5, 1.3], size: [0.22, 0.5], drag: 1.3, a: 0.85, add: false, grow: -0.2, spread: 0.3 },
+  // the tail of his cold fire, and the life he gives
+  wisp:      { n: 2,  c: [0x9ff0d0, 0x4fd3a8, 0xd8fff0], sp: 0.25, up: 0.3, g: -0.3, life: [0.3, 0.6], size: [0.1, 0.2], drag: 1.5, a: 0.8, add: true, grow: 0.2 },
   // healer: a few soft green motes rising off a healed unit
   heal:      { n: 5,  c: [0x7dffb0, 0xb8ffd8, 0x4fe39a], sp: 0.5, up: 1.3, g: -0.4, life: [0.6, 1.1], size: [0.07, 0.14], drag: 1.6, grow: 0.3, add: true, a: 0.9, spread: 0.25 },
   sparkle:   { n: 40, c: [0xffd84a, 0xfff2a0, 0xffe680, 0xffffff], sp: 2.8, up: 3.2, g: 1.2, life: [0.6, 1.4], size: [0.08, 0.2], drag: 1.4, grow: 0.2, add: true, a: 1, spread: 0.9 },

@@ -1,7 +1,7 @@
 // Worker places on a pasture / farm (player report 2026-11-23: "villagers sent to the pen and called back on the way
 // still count as its workers"). Only villagers really there make food and count as workers (b.wk); a cancelled
 // assignment (stop, a new order, death) frees its place at once. node test/worker-slot-test.mjs
-import { Game } from '../src/sim/game.js';
+import { Game, MINE_CAP } from '../src/sim/game.js';   // (2026-12-23: a deposit takes MINE_CAP villagers, 10 instead of 8)
 
 const fails = [];
 const ok = (c, m) => { if (!c) { fails.push(m); console.log('  FAIL', m); } else console.log('  ok ', m); return !!c; };
@@ -9,7 +9,7 @@ const step = (g, sec) => { for (let i = 0, n = Math.round(sec * 30); i < n; i++)
 
 // player 0 alone with a finished `type` building and `n` villagers `dist` tiles away; the start villagers stay idle
 function setup(type, n, dist) {
-  const g = new Game({ mapSize: 128, enemies: 1, difficulty: 'easy', seed: 11 }); g.ais.length = 0;
+  const g = new Game({ noAutoWork: true, mapSize: 128, enemies: 1, difficulty: 'easy', seed: 11 }); g.ais.length = 0;
   const p = g.players[0];
   let spot = null;
   for (let r = 8; r < 40 && !spot; r++) for (let dz = -r; dz <= r && !spot; dz++) for (let dx = -r; dx <= r; dx++) { const tx = Math.floor(p.startX) + dx, tz = Math.floor(p.startZ) + dz; if (g.canPlace(type, tx, tz, 0)) { spot = [tx, tz]; break; } }
@@ -65,7 +65,7 @@ console.log('farm: called back on the way');
 console.log('rally flag and overflow on full mine / tree obey explored + radius limit');
 {
   // 1) dark map: unseen second gold mine within 16 tiles must NOT be redirected to; once explored it IS redirected to
-  const g = new Game({ mapSize: 128, enemies: 1, difficulty: 'easy', seed: 43, sandbox: true, fog: 'dark' }); g.ais.length = 0;
+  const g = new Game({ noAutoWork: true, mapSize: 128, enemies: 1, difficulty: 'easy', seed: 43, sandbox: true, fog: 'dark' }); g.ais.length = 0;
   const tc = g.buildingsOf(0).find(b => b.type === 'towncenter');
   g.cmdStop(g.unitsOf(0).map(u => u.id));
   const gold = g.resourceNear(tc.x, tc.z, 30, 'gold');
@@ -78,13 +78,13 @@ console.log('rally flag and overflow on full mine / tree obey explored + radius 
   }
   ok(gold2 && bd2 <= 16 && !g._isExplored(0, gold2.x, gold2.z), `second gold deposit is nearby (${bd2.toFixed(1)} tiles) and unexplored`);
   const vils = g.unitsOf(0).filter(u => u.type === 'villager');
-  g.cmdGather(vils.slice(0, 8).map(u => u.id), gold.id);
+  g.cmdGather(vils.slice(0, MINE_CAP).map(u => u.id), gold.id);
   step(g, 1);
-  ok(g.mineLoad(dep1, 0) === 8, 'gold deposit filled to 8');
+  ok(g.mineLoad(dep1, 0) === MINE_CAP, 'gold deposit filled to ' + MINE_CAP);
   // overflow villager ordered to full gold must NOT walk to the unseen second mine
-  g.cmdGather([vils[8].id], gold.id);
+  g.cmdGather([vils[MINE_CAP].id], gold.id);
   step(g, 1);
-  ok(!vils[8].order || vils[8].order.type !== 'gather', 'overflow villager does not redirect to an unseen gold mine');
+  ok(!vils[MINE_CAP].order || vils[MINE_CAP].order.type !== 'gather', 'overflow villager does not redirect to an unseen gold mine');
   // rally on full gold must NOT redirect to the unseen second mine
   g.setRally(tc.id, gold.x, gold.z, gold.id);
   const beforeUnseen = new Set(g.unitsOf(0).map(u => u.id));
@@ -105,20 +105,20 @@ console.log('rally flag and overflow on full mine / tree obey explored + radius 
   ok(nv && nv.order && nv.order.type === 'gather' && nt && nt.type === 'gold' && g._depOf(nt) !== dep1, 'full mine rally -> new villager gathers nearby explored gold deposit');
 
   // 2) explored map: far second gold deposit (> 16 tiles) must NOT be redirected to
-  const gFar = new Game({ mapSize: 128, enemies: 1, difficulty: 'easy', seed: 11, sandbox: true, fog: 'explored' }); gFar.ais.length = 0;
+  const gFar = new Game({ noAutoWork: true, mapSize: 128, enemies: 1, difficulty: 'easy', seed: 11, sandbox: true, fog: 'explored' }); gFar.ais.length = 0;
   const tcF = gFar.buildingsOf(0).find(b => b.type === 'towncenter');
   gFar.cmdStop(gFar.unitsOf(0).map(u => u.id));
   const gf1 = gFar.resourceNear(tcF.x, tcF.z, 30, 'gold'), depF1 = gFar._depOf(gf1);
   const vF = gFar.unitsOf(0).filter(u => u.type === 'villager');
-  gFar.cmdGather(vF.slice(0, 8).map(u => u.id), gf1.id);
+  gFar.cmdGather(vF.slice(0, MINE_CAP).map(u => u.id), gf1.id);
   step(gFar, 1);
-  gFar.cmdGather([vF[8].id], gf1.id);
+  gFar.cmdGather([vF[MINE_CAP].id], gf1.id);
   step(gFar, 1);
-  ok(!vF[8].order || vF[8].order.type !== 'gather', 'overflow villager does not redirect to a far (>16 tile) explored gold mine');
+  ok(!vF[MINE_CAP].order || vF[MINE_CAP].order.type !== 'gather', 'overflow villager does not redirect to a far (>16 tile) explored gold mine');
 
   // 3) full tree rally still redirects to an adjacent explored tree
   const tree = g.resourceNear(tc.x, tc.z, 30, 'tree');
-  g.cmdGather(vils.slice(9, 12).map(u => u.id), tree.id);
+  g.cmdGather(vils.slice(MINE_CAP + 1, MINE_CAP + 4).map(u => u.id), tree.id);
   step(g, 0.2);
   g.setRally(tc.id, tree.x, tree.z, tree.id);
   const before2 = new Set(g.unitsOf(0).map(u => u.id));

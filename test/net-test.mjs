@@ -393,6 +393,42 @@ console.log('Protocol optimizations (reliable no-redundancy, micro-stall, no 90m
     S2.forEach(s => s.close());
   }
 
+  // 5b. (2026-12-23) battle tactics and tower weapons travel to the other player, with a big army selected
+  {
+    const waitFor = async (fn, ms = 8000) => { const end = clock.t + ms; while (clock.t < end && !fn()) { clock.t += 20; hub.deliver(); clock.fire(); await flush(); } };
+    const T5 = ['tac0', 'tac1'].map(id => new MemTransport(id));
+    const S5 = T5.map((t, i) => new NetSession(t, { clock: makeClock(t.id), name: ['Tomris', 'Alp'][i] }));
+    const cf = [null, null], ds = [0, 0];
+    S5.forEach((s, i) => { s.on('start', d => { cf[i] = d.cfg; }); s.on('desync', () => { ds[i]++; }); });
+    const code = await S5[0].host(); let j = false; S5[1].join(code).then(() => { j = true; });
+    await waitFor(() => j && S5[0].state.slots.filter(s => s.kind === 'human').length === 2);
+    S5[1].setTeam(2); S5[1].setReady(true); S5[0].setSettings({ mapSize: 160, seed: 4242, fog: 'explored' });
+    await waitFor(() => S5[0].canStart().ok); await S5[0].start(); await waitFor(() => cf.every(Boolean));
+    const G5 = cf.map(c => new G.Game(Object.assign({}, c))), me = cf[0].me, foe = cf[1].me, ids = [], tower = [];
+    for (const g of G5) {   // (the same army, foes and tower on both machines)
+      const p = g.players[me], x = p.startX, z = p.startZ, army = [];
+      for (const k in p.res) p.res[k] = 5000; p.age = 2;
+      for (let i = 0; i < 60; i++) { const f = g._freeNear(x + i % 10, z + 8 + (i / 10 | 0), me); army.push(g._addUnit(i % 3 ? 'spearman' : 'archer', me, f.x, f.z).id); }
+      for (let i = 0; i < 20; i++) { const f = g._freeNear(x + i % 10, z + 22 + (i / 10 | 0), foe); g._addUnit('spearman', foe, f.x, f.z); }
+      { const f = g._freeNear(x + 5, z + 27, foe); g._addUnit('erlik', foe, f.x, f.z); }   // (Erlik Han gives orders to his Körmös inside the simulation)
+      let t = null; for (let r = 6; r < 20 && !t; r++) for (let a = 0; a < 16 && !t; a++) { const tx = Math.round(x + Math.cos(a * Math.PI / 8) * r), tz = Math.round(z + Math.sin(a * Math.PI / 8) * r); if (g.canPlace('tower', tx, tz, me)) { t = g._addBuilding('tower', me, tx, tz, true); g._complete(t); } }
+      ids.push(army); tower.push(t && t.id);
+    }
+    ok(ids[0].join() === ids[1].join() && tower[0] && tower[0] === tower[1], 'tactics over the net: same army of 60 and tower on both machines');
+    // (as the app does: the command methods wrapped on the instance to go out over the net; the sim's own orders must not)
+    let leak = 0, risen = 0; for (const g of G5) for (const m of ['cmdMove', 'cmdAttack']) g[m] = () => { leak++; }; G5[1].events.on('lordCall', () => risen++);
+    let began = 0, armed = 0; G5[1].events.on('tactic', () => began++); G5[1].events.on('towerArm', () => armed++);
+    const foeAt = G5[0].units.find(u => u.owner === foe && u.type === 'spearman');
+    S5[0].issue('cmdTactic', [ids[0], 'turan', foeAt.x, foeAt.z]); S5[0].issue('cmdTowerArm', [tower[0], 'neft']);
+    await runFor(20000, 1000 / 60, dt => { for (let i = 0; i < 2; i++) S5[i].advance(G5[i], dt); });
+    const tg = Math.max(S5[0].tick, S5[1].tick) + 20 * TURN_TICKS;
+    for (let k = 0; k < 10000 && (S5[0].tick < tg || S5[1].tick < tg); k++) { clock.t += 5; hub.deliver(); clock.fire(); for (let i = 0; i < 2; i++) if (S5[i].tick < tg) { S5[i]._acc = 0; S5[i]._slow = false; S5[i].advance(G5[i], STEP); } await flush(); }
+    ok(began > 0 && armed > 0 && G5[1].getEntity(tower[1])?.arm === 'neft', `the other player's machine saw the tactic (${began}) and the tower weapon (${armed})`);
+    ok(risen > 0 && leak === 0, `Erlik Han called his dead (${risen} times) and none of his orders went out over the net (${leak})`);
+    ok(S5[0].tick === tg && S5[1].tick === tg && G5[0].hash() === G5[1].hash() && !ds[0] && !ds[1], 'both machines agree after the tactic (' + G5.map(g => g.hash()).join(' / ') + ')');
+    S5.forEach(s => s.close());
+  }
+
   // 6. Lobby spectator slot ("İzle"): 2 active players + 1 spectator over lossy MemTransport stay in sync
   {
     const waitFor = async (fn, ms = 8000) => { const end = clock.t + ms; while (clock.t < end && !fn()) { clock.t += 20; hub.deliver(); clock.fire(); await flush(); } };

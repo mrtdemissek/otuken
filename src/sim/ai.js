@@ -5,8 +5,9 @@
 // what its own units and buildings have seen (an explored grid + a "seen" memory, see _vision()).
 // Difficulty changes decision quality and tempo only (think interval, villager targets, how tightly it
 // follows its plan, counter quality, how often it leaves villagers idle, attack timing / sizes).
-import { UNITS, BUILDINGS, TECHS, AGES, FARM_SLOTS } from '../data.js';
+import { UNITS, BUILDINGS, TECHS, AGES, FARM_SLOTS, TOWER_ARMS, isFisher, isRam } from '../data.js';
 import { dsin, dcos, datan2, dhypot } from './dmath.js';
+import { canTactic } from './tactics.js';
 import { QUEUE_TIME_MUL, unitLos, buildingLos, effectiveRange, forDisc, MINE_CAP, healerStats, TITAN_MAX } from './game.js';
 
 const MIN = 60;
@@ -25,7 +26,7 @@ const DIFF = {
   },
   normal: {
     // (owner 2026-12-02: eased halfway towards easy for less punishing pressure while staying clearly above easy)
-    think: 1.9, vill: [14, 28, 40, 50, 56], army: [0.2, 0.42, 0.52, 0.6, 0.65], minArmy: [2, 4, 6, 8, 10],
+    think: 1.9, vill: [20, 33, 45, 56, 64], tight: 0.7, goldBase: true, tactics: 1, army: [0.2, 0.42, 0.52, 0.6, 0.65], minArmy: [2, 4, 6, 8, 10],
     ageVill: [12, 21, 28, 34], ageDelay: [80, 95, 110, 140], barracksAt: 12,
     raidFrom: 14, pushFrom: 24, raidGap: 270, raidSize: 2, firstPush: 6, pushBase: 8, pushGrow: 3, pushGap: 270,
     counter: 0.45, moves: 2, builds: 2, prodQ: 1, tcQ: 1, prod: [1, 3, 4, 6, 7], tc2Age: 2,
@@ -34,9 +35,11 @@ const DIFF = {
     tcs: [1, 2, 3, 3, 3], fwd: 0.35, wallFrom: 14, wallSides: 4, wallTowers: 1, wallRmax: 24, wallChunk: 16, wallKeep: 60, wallBuilders: 1, wallGates2: true,
   },
   hard: {
-    think: 1.0, vill: [17, 33, 46, 60, 72], army: [0.25, 0.5, 0.6, 0.7, 0.8], minArmy: [2, 5, 8, 10, 12],
+    // (players 2026-12-23: "even the hard AI is beaten quickly") it stopped at 20 villagers for the whole first age and
+    // held food back from villagers while saving; now it keeps training them, with a second town center early
+    think: 1.0, vill: [30, 52, 68, 82, 92], tight: 0.8, vilFloor: [30, 52, 68, 82], boomTc: true, goldBase: true, militia: true, micro: true, tactics: 2, army: [0.25, 0.5, 0.6, 0.7, 0.8], minArmy: [5, 10, 14, 18, 22],
     ageVill: [10, 18, 24, 30], ageDelay: [0, 0, 0, 0], barracksAt: 12,
-    raidFrom: 7, pushFrom: 12, raidGap: 130, raidSize: 4, firstPush: 8, pushBase: 12, pushGrow: 5, pushGap: 120,
+    raidFrom: 9, pushFrom: 12, raidGap: 130, raidSize: 6, firstPush: 16, pushBase: 20, pushGrow: 5, pushGap: 120,
     counter: 1, moves: 3, builds: 3, prodQ: 2, tcQ: 2, prod: [1, 4, 6, 9, 11], tc2Age: 1,
     towers: [0, 1, 2, 4, 5], castle: true, techPar: 3, rescout: 180, idleChance: 0, floatMul: 1.5, slack: 3, banks: 3,
     elastic: 1, tradeMul: 1.1, armyCap: [12, 34, 62, 100, 140], prodMax: [1, 5, 8, 12, 16], prodQmax: 4, towersX: 2,
@@ -47,7 +50,7 @@ const DIFF = {
 const RK = ['food', 'wood', 'gold', 'stone', 'bor'];   // (bor 2026-12-13: wanted only through the shopping list, for titans / the Demir Kazık)
 const RES_OF = { tree: 'wood', stone: 'stone', gold: 'gold', bor: 'bor', berries: 'food', deer: 'food' };
 const NOMINAL = { food: 0.42, wood: 0.36, gold: 0.32, stone: 0.32, bor: 0.28 }; // per villager per second, before any history
-const TYPE_ROLE = { spearman: 'pike', swordsman: 'inf', heavyinf: 'inf', bayonet: 'pike', guardsman: 'inf', yeniceri: 'inf', atliyeniceri: 'cav', longbow: 'bow', sharpshooter: 'bow', musketeer: 'gun', rifleman: 'gun', archer: 'bow', crossbow: 'bow', lightcav: 'cav', knight: 'cav', cuirassier: 'cav', atliokcu: 'hcav', bozkurt: 'wolf', ram: 'siege', catapult: 'siege', cannon: 'siege', artillery: 'siege' };
+const TYPE_ROLE = { spearman: 'pike', swordsman: 'inf', heavyinf: 'inf', bayonet: 'pike', guardsman: 'inf', yeniceri: 'inf', atliyeniceri: 'cav', longbow: 'bow', sharpshooter: 'bow', musketeer: 'gun', rifleman: 'gun', archer: 'bow', crossbow: 'bow', lightcav: 'cav', knight: 'cav', cuirassier: 'cav', atliokcu: 'hcav', bozkurt: 'wolf', ram: 'siege', catapult: 'siege', cannon: 'siege', artillery: 'siege', okaraba: 'siege', neftatan: 'siege', gokates: 'siege', demirkoc: 'siege', levent: 'inf' };
 const ROLE_UNITS = { pike: ['bayonet', 'spearman'], inf: ['guardsman', 'yeniceri', 'heavyinf', 'swordsman'], gun: ['rifleman', 'musketeer'], bow: ['sharpshooter', 'longbow', 'crossbow', 'archer'], cav: ['cuirassier', 'atliyeniceri', 'knight', 'lightcav'], hcav: ['atliokcu'], wolf: ['bozkurt'], siege: ['artillery', 'cannon', 'catapult', 'ram'] };
 // (2026-12-13) hcav: the Atlı Okçu (stable), wolf: the Bozkurt (temple, see _trainMilitary); titans: _myth
 const ROLE_W = [
@@ -213,7 +216,7 @@ export class AIController {
   seenEnt(id) { const e = this.alive(id); if (!e || !this.foe(e.owner)) return e; if (e.kind === 'building') return this.mem.has(id) ? e : null; return this.visible(e.x, e.z) ? e : null; }
   safe(fn) { try { return fn(); } catch (e) { return null; } }
   unlocked(kind, id) { return !!this.safe(() => this.game.isUnlocked(this.pid, kind, id)); }
-  isMil(u) { const d = UNITS[u.type]; return !!d && d.cls !== 'civil' && u.type !== 'healer' && !d.naval && !u.aboard; }   // (healers: see _healers)
+  isMil(u) { const d = UNITS[u.type]; return !!d && d.cls !== 'civil' && u.type !== 'healer' && !d.naval && !d.life && !u.aboard; }   // (healers: see _healers)
   countB(c, type, onlyDone) { let n = 0; for (const b of c.blds) if (b.type === type && (!onlyDone || b.done)) n++; return n; }
   minutes() { return this.game.time / MIN; }
   enemyPlayers() { return this.game.players.filter(p => this.foe(p.id) && !p.defeated); }
@@ -226,7 +229,7 @@ export class AIController {
     if (!me || me.defeated || g.over) return;
     const t0 = nowMs();
     const c = this._ctx();
-    const steps = ['_vision', '_income', '_plan', '_economy', '_spend', '_walls', 'camps', 'market', '_navAI', '_ferryAI', '_scout', '_defend', '_groupsUpdate', '_raidPlanner', '_pushPlanner', '_poolTidy', '_healers'];
+    const steps = ['_vision', '_income', '_plan', '_economy', '_spend', '_walls', 'camps', 'market', '_navAI', '_ferryAI', '_scout', '_defend', '_groupsUpdate', '_raidPlanner', '_pushPlanner', '_poolTidy', '_healers', '_tactics', '_towerArms'];
     for (const s of steps) { try { this[s](c); } catch (e) { this._err(s, e); } }
     if (this.debug) { try { this._dbg(c); } catch (e) { this._err('dbg', e); } }
     this.stats.thinks++; this.stats.ms += nowMs() - t0;
@@ -312,7 +315,7 @@ export class AIController {
     if (!m) { m = { id: e.id, kind: e.kind, type: e.type, owner: e.owner }; this.mem.set(e.id, m); }
     m.x = e.x; m.z = e.z; m.t = this.game.time; m.st = this.vstamp; m.hp = e.hp; m.maxHp = e.maxHp; m.gone = false;
     if (e.kind === 'building') { m.done = !!e.done; m.size = e.size; }
-    else { m.cls = ud ? ud.cls : 'civil'; m.mil = !!ud && ud.cls !== 'civil' && ud.atk > 0; m.naval = !!e.naval; }
+    else { m.cls = ud ? ud.cls : 'civil'; m.mil = !!ud && ud.cls !== 'civil' && ud.atk > 0 && !ud.life; m.naval = !!e.naval; }
   }
   // Deterministic war-target selection among ALL living enemies (nearest / weakest mix, not biased to player 0).
   // Returns the chosen enemy owner id (or null if no enemy buildings are in memory yet).
@@ -564,6 +567,7 @@ export class AIController {
       return out;
     }
     if (vn >= d.barracksAt || this._baseThreat || age >= 1) want('barracks', 1, true);
+    if (d.boomTc && age >= 1 && vn >= 18 && this.countB(c, 'barracks', true) && c.mil.length >= 4) want('towncenter', 2, true);   // (hard: the second town center comes first, twice the villagers)
     if (age >= 1) { want('archery', 1, true); want('stable', 1, true); want('blacksmith', 1); want('market', 1, true); }
     // (players 2026-11-19: "the AI stays in a few squares, 5 buildings"): more town centers as it grows, each on a new field
     if (age >= d.tc2Age && vn >= 18) want('towncenter', Math.max(2, Math.min(d.tcs[age] || 2, 1 + Math.floor((vn - 6) / 12))));
@@ -674,10 +678,10 @@ export class AIController {
     const idx = this._resIndex(c);
     const mineCap = r => { let n = 0; for (const e of idx[r]) if (!e.dead && !this._unsafe(e.x, e.z)) n++; return n * 4; };
     const cap = { food: Infinity, wood: idx.tree.length ? Infinity : 0, gold: mineCap('gold'), stone: mineCap('stone'), bor: mineCap('bor') };
-    const base = c.age === 0 ? { food: 0.55, wood: 0.45, gold: 0, stone: 0, bor: 0 } : c.age === 1 ? { food: 0.4, wood: 0.3, gold: 0.2, stone: 0.1, bor: 0 } : { food: 0.35, wood: 0.25, gold: 0.25, stone: 0.15, bor: 0 };
+    const base = c.age === 0 ? { food: 0.55, wood: 0.45, gold: 0, stone: 0, bor: 0 } : c.age === 1 ? (d.goldBase ? { food: 0.34, wood: 0.27, gold: 0.29, stone: 0.1, bor: 0 } : { food: 0.4, wood: 0.3, gold: 0.2, stone: 0.1, bor: 0 }) : d.goldBase && c.types.size >= 5 ? { food: 0.31, wood: 0.22, gold: 0.33, stone: 0.14, bor: 0 } : { food: 0.35, wood: 0.25, gold: 0.25, stone: 0.15, bor: 0 };
     const tgt = {};
     let sum = 0;
-    for (const r of RK) { const sh = tot > 0 ? need[r] / tot * 0.65 + base[r] * 0.35 : base[r]; tgt[r] = sh; sum += sh; }
+    for (const r of RK) { const sh = tot > 0 ? need[r] / tot * (d.tight || 0.65) + base[r] * (1 - (d.tight || 0.65)) : base[r]; tgt[r] = sh; sum += sh; }
     // floors: some wood and food always (farms / villagers / units), never more miners than spots
     const want = {};
     for (const r of RK) want[r] = G * tgt[r] / (sum || 1);
@@ -818,6 +822,8 @@ export class AIController {
     }
     // 2) under attack at home: soldiers first
     if (this._baseThreat && c.mil.length < c.armyTarget) this._trainMilitary(c, true);
+    // 2b) a small guard before more villagers (hard; a match that starts in a later age had no soldier for 6 minutes)
+    if (d.micro && g.time > 100) { const half = Math.ceil(Math.min(c.minDef, 14) * 0.5); if (c.mil.length < half) this._trainMilitary(c, true, half); }
     // 3) villagers (and town-center techs between them)
     if (c.vills.length < c.villCap) {
       for (const tc of c.tcs) {
@@ -831,7 +837,7 @@ export class AIController {
         // above it they only use food the age-up does not need
         const nextA = AGES[c.age + 1];
         const floorV = d.ageVill[Math.min(3, c.age + 1)];
-        const ageFood = c.phase === 'save' && nextA && c.vills.length >= floorV ? (nextA.cost.food || 0) : 0;
+        const ageFood = c.phase === 'save' && nextA && c.vills.length >= (d.vilFloor ? d.vilFloor[c.age] : floorV) ? (nextA.cost.food || 0) : 0;
         if (q.length < qMax) { if (can(UNITS.villager.cost) && (me.res.food || 0) - ageFood >= UNITS.villager.cost.food) g.train(tc.id, 'villager'); else if (q.length === 0 && !ageFood) block(UNITS.villager.cost, 'vil'); }
       }
     } else {
@@ -856,7 +862,10 @@ export class AIController {
     }
     if (this._affAge !== c.age) { this._affAge = c.age; this._affT = null; } // the reaction clock runs once per age
     // 6) building types the next age requires
-    if (c.typesMissing > 0 && c.vills.length >= 5) {
+    // (a match that starts in a later age: the barracks before the academy and the bank, 2026-12-23)
+    const noArmy = c.age >= 1 && !d.ecoOnly && !c.types.has('barracks');
+    if (noArmy && !this._buildType(c, 'barracks', true)) block(BUILDINGS.barracks.cost, 'barracks');
+    if (c.typesMissing > 0 && c.vills.length >= 5 && !noArmy && (c.age < 2 || !d.tactics || c.mil.length >= 4 || c.types.size >= 5)) {
       const opts = [...c.reqMissing, 'lumbercamp', 'barracks', 'minecamp', 'pasture', 'farm', 'storage', 'blacksmith', 'market', 'archery', 'stable', 'temple', 'university', 'siege', 'tower', 'academy', 'bank', 'castle'];
       for (const t of opts) {
         if (c.types.has(t) || !this.unlocked('building', t)) continue;
@@ -896,9 +905,12 @@ export class AIController {
   _nextTitan(c, noTemple) {
     if (c.age < 2 || (!noTemple && !c.blds.some(b => b.type === 'otuken' && b.done))) return null;
     if (this.game.titanCount(this.pid) >= this._titanCap(c)) return null;
-    if (c.me && c.home && (c.me.res.bor || 0) < 150 && !this._resIndex(c).bor.length && !c.blds.some(b => b.type === 'market' && b.done)) return null;   // (no bor left to find and no market to buy it: nothing is saved up for a titan)
+    if (c.me && c.home && (c.me.res.bor || 0) < 150 && !this._resIndex(c).bor.length) return null;   // (no bor known: nothing is saved up for a titan; it cannot be bought since 2026-12-23)
     const n = t => c.units.filter(u => u.type === t).length;
     if (this.unlocked('unit', 'evren') && !n('evren')) return 'evren';
+    // (2026-12-23) Erlik Han costs as much as the other three together: only out of a full store, next to an army; nothing
+    // is ever saved up for him (that would starve the army for minutes)
+    if (this.unlocked('unit', 'erlik') && !n('erlik') && c.mil && c.mil.length >= 18 && c.me && Object.keys(UNITS.erlik.cost).every(k => (c.me.res[k] || 0) >= UNITS.erlik.cost[k] * 1.15)) return 'erlik';
     const s = this.unlocked('unit', 'sahmaran'), tp = this.unlocked('unit', 'tepegoz');
     if (s && tp) return n('sahmaran') < n('tepegoz') ? 'sahmaran' : 'tepegoz';
     return tp ? 'tepegoz' : s ? 'sahmaran' : null;
@@ -1045,10 +1057,10 @@ export class AIController {
       if (has(t) || !TECHS[t] || !this.unlocked('tech', t)) continue;
       if (t === 'basket' || t === 'wheelbarrow' || t === 'loom' || t === 'feltvest' || t === 'backpack') continue; // town center, see _tcTech
       if ((t === 'breeding' || t === 'clover' || t === 'winterfold' || t === 'fodder' || t === 'dairy') && cnt('pasture') < 2) continue;
-      if (t === 'trawl' && units.filter(u => u.type === 'fishboat').length < 3) continue;
+      if (t === 'trawl' && units.filter(u => isFisher(u.type)).length < 3) continue;
       if ((t === 'copper' || t === 'turret') && units.filter(u => u.type === 'galley' || u.type === 'galleon' || u.type === 'ironclad').length < 3) continue;
       if (t === 'centralbank' && cnt('bank') < 1) continue;
-      if (t === 'nets' && units.filter(u => u.type === 'fishboat').length < 2) continue;
+      if (t === 'nets' && units.filter(u => isFisher(u.type)).length < 2) continue;
       if (t === 'coinage' && this.trades < 6) continue;
       if (t === 'banking' && cnt('bank') < 1) continue;
       if (t === 'assembly' && units.filter(u => u.type === 'artillery' || u.type === 'cannon').length < 2) continue;
@@ -1112,11 +1124,8 @@ export class AIController {
         if (!u) continue;
         let w = W[role] || 0;
         if (role === 'pike' && !w && b.type === 'barracks' && !this._bestUnitOfRole('inf', b) && !this._bestUnitOfRole('gun', b)) w = 0.3;
-        if (role === 'siege' && b.type === 'factory' && UNITS[u].age < 4 && this.unlocked('unit', 'artillery')) continue;
+        if (role === 'siege') { u = this._siegePick(c, b); if (!u) continue; }
         if (w <= 0) continue;
-        const wantRangedSiege = !!(c.enemySeen && c.enemySeen.towers > 0), smod = wantRangedSiege ? 3 : 2;
-        if (u === 'ram' && (have.siege || 0) % smod !== 0 && this.unlocked('unit', 'catapult') && def.trains.includes('catapult')) u = 'catapult';
-        if (u === 'catapult' && (have.siege || 0) % smod === 0 && this.unlocked('unit', 'ram') && def.trains.includes('ram')) u = 'ram';
         let sc = w * (target + 4) - (have[role] || 0) + this.rand() * 0.3;
         if (urgent && role === 'siege') sc -= 10;
         opts.push({ u, sc, role });
@@ -1130,6 +1139,26 @@ export class AIController {
         break;
       }
     }
+  }
+
+  // which engine this building makes next (2026-12-23, more kinds of them): something that breaks walls, something that
+  // shoots at buildings from afar, something against soldiers - the kind the army has least of for what it wants
+  // (more long-range ones once enemy towers are known, more against soldiers when the enemy field army is big)
+  _siegePick(c, b) {
+    const K = { wall: ['demirkoc', 'ram'], far: ['artillery', 'cannon', 'catapult'], men: ['gokates', 'okaraba', 'neftatan'] };
+    const e = c.enemySeen || { n: 0, towers: 0, cls: {} }, tr = BUILDINGS[b.type].trains;
+    const w = { wall: 1, far: 1.2 + (e.towers ? 0.8 : 0), men: this.d.counter >= 0.4 ? 0.8 + Math.min(1.2, ((e.cls.infantry || 0) + (e.cls.ranged || 0)) / 14) : 0.4 };
+    let best = null, bs = Infinity;
+    for (const k in K) {
+      const u = K[k].find(t => tr.includes(t) && UNITS[t] && this.unlocked('unit', t)); if (!u) continue;
+      if (b.type === 'factory' && k !== 'men' && UNITS[u].age < 4 && this.unlocked('unit', 'artillery')) continue;
+      let n = 0; for (const x of c.units) if (K[k].includes(x.type)) n++;
+      for (const x of c.blds) for (const q of x.queue || []) if (q.kind === 'unit' && K[k].includes(q.id)) n++;
+      const s = (n + 0.5) / w[k]; if (s < bs) { bs = s; best = u; }
+    }
+    // (against soldiers: fire where they stand packed, arrows otherwise, in turn)
+    if (best === 'okaraba' && tr.includes('neftatan') && this.unlocked('unit', 'neftatan') && c.units.filter(x => x.type === 'okaraba').length > c.units.filter(x => x.type === 'neftatan').length) best = 'neftatan';
+    return best;
   }
 
   // Stone available for optional defence (towers, walls, gates) without ever dipping into the next age-up's stone
@@ -1749,7 +1778,7 @@ export class AIController {
     const s = c.shop || {}, R = c.reserve || {};
     for (let i = 0; i < 3; i++) {
       let buy = null, bd = 99;
-      for (const k of RK) { const dd = (s[k] || 0) + (R[k] || 0) - (me.res[k] || 0); if (dd > bd) { bd = dd; buy = k; } }
+      for (const k of RK) { if (k === 'bor') continue; const dd = (s[k] || 0) + (R[k] || 0) - (me.res[k] || 0); if (dd > bd) { bd = dd; buy = k; } }   // (bor is never for sale)
       // lopsided surplus: a resource nearly empty while another piles up, even if nothing is listed yet
       if (!buy && c.surge) { let lo = 350; for (const k of ['wood', 'food', 'gold']) if ((me.res[k] || 0) < lo) { lo = me.res[k] || 0; buy = k; } }
       if (!buy) return;
@@ -1794,20 +1823,24 @@ export class AIController {
       return;
     }
     const dock = docks.find(b => b.done); if (!dock) return;
-    const boats = units.filter(u => u.type === 'fishboat'), war = units.filter(u => UNITS[u.type] && UNITS[u.type].naval && UNITS[u.type].atk > 0);
-    const wantBoats = this.difficulty === 'easy' ? 2 : this.difficulty === 'normal' ? 3 : 4;
+    const boats = units.filter(u => isFisher(u.type)), war = units.filter(u => UNITS[u.type] && UNITS[u.type].naval && UNITS[u.type].atk > 0);
+    const wantBoats = this.difficulty === 'easy' ? 2 : this.difficulty === 'normal' ? 4 : 6, boat = UNITS.mavna && this.unlocked('unit', 'mavna') ? 'mavna' : 'fishboat';
     const wantWar = this.difficulty === 'easy' ? 1 : this.difficulty === 'normal' ? 3 : 5;   // (warships that contest the sea)
     const cut = this._seaMode(c), tps = units.filter(u => u.type === 'transport');
     for (const b of boats) if (!b.order) { const s = this._shoalNear(shoals, dock); if (s) g.cmdGather([b.id], s.id); }
     if (!(dock.queue || []).length) {
       const needT = cut && this.difficulty !== 'easy' && UNITS.transport && me.age >= 1 && !tps.length && c.pool.length >= 4 && this.unlocked('unit', 'transport');
-      if (boats.length < wantBoats && shoals.length && !(needT && boats.length >= 2)) { if (c.can(UNITS.fishboat.cost)) g.train(dock.id, 'fishboat'); }
+      if (boats.length < wantBoats && shoals.length && !(needT && boats.length >= 2)) { if (c.can(UNITS[boat].cost)) g.train(dock.id, boat); }
       // island map: a transport to land the army on the enemy's coast (easy never invades)
       else if (needT) { if (c.can(UNITS.transport.cost)) g.train(dock.id, 'transport'); }
       else if (me.age >= 1 && war.length < wantWar) {
-        for (const id of ['ironclad', 'galleon', 'galley']) { const ud = UNITS[id]; if (ud && this.unlocked('unit', id) && c.can(ud.cost)) { g.train(dock.id, id); break; } }
+        const fire = war.length % 3 === 2 && this.unlocked('unit', 'neftkayigi') ? ['neftkayigi'] : [];   // (every third one burns)
+        for (const id of [...fire, 'ironclad', 'galleon', 'galley']) { const ud = UNITS[id]; if (ud && this.unlocked('unit', id) && c.can(ud.cost)) { g.train(dock.id, id); break; } }
       }
     }
+    // sea soldiers from the dock: part of the army (more of them where the war is fought over water)
+    if (this.difficulty !== 'easy' && UNITS.levent && (dock.queue || []).length < 2 && c.mil.length < c.armyTarget && this.unlocked('unit', 'levent')
+      && units.filter(u => u.type === 'levent').length < (cut ? 10 : 4) && c.can(UNITS.levent.cost)) g.train(dock.id, 'levent');
     this._navTowers(c, dock);
     if (!war.length) return;
     let tgt = null, td = 20 * 20;
@@ -2067,10 +2100,14 @@ export class AIController {
     if (now < (this.difficulty === 'hard' ? 15 : this.difficulty === 'normal' ? 35 : 60)) return;
     let s = this.alive(this.scoutId);
     if (!s || s.owner !== this.pid) {
+      // (2026-12-23) a scout that got killed was replaced at once, one soldier every 20 s walked to its death for the
+      // whole match and the army never grew: now the next one waits, longer each time, and only leaves a standing guard
+      if (this.scoutId != null) { this.scoutLost = (this.scoutLost || 0) + 1; this.nextScout = now + Math.min(480, 100 * this.scoutLost); }
       this.scoutId = null;
       if (now < this.nextScout) return;
       const cand = c.pool.slice().sort((a, b) => (UNITS[b.type].speed || 0) - (UNITS[a.type].speed || 0) || (UNITS[a.type].cost.gold || 0) - (UNITS[b.type].cost.gold || 0))[0];
       // a villager scouts only until the enemy is found and only if there is no soldier at all (the old scout fix)
+      if (cand && this.scoutLost && c.pool.length < Math.max(4, c.minDef)) return;
       const vil = !cand && !this.enemyBase() && c.vills.length > 7 && now > 90 ? c.vills[c.vills.length - 1] : null;
       s = cand || vil;
       if (!s) return;
@@ -2080,7 +2117,7 @@ export class AIController {
     if (s.type === 'villager' && this.enemyBase()) { g.cmdMove([s.id], c.home.x + 2, c.home.z + 3); this._endScout(); return; }
     // found the enemy during a blind route: switch to a ring around their base
     if (!this.scoutBase && this.enemyBase()) { this.scoutPts = this._scoutRoute(c); this.scoutI = 0; this.scoutBase = true; }
-    if (s.hp < s.maxHp * 0.45 && !(this.scoutPts[this.scoutI] || {}).home) { this.scoutI = this.scoutPts.length - 1; }
+    if (s.hp < s.maxHp * 0.7 && !(this.scoutPts[this.scoutI] || {}).home) { this.scoutI = this.scoutPts.length - 1; }
     let p = this.scoutPts[this.scoutI];
     if (!p) { this._endScout(); return; }
     const o = s.order;
@@ -2113,15 +2150,45 @@ export class AIController {
     if (!focus) return;
     const big = foes.length;
     // nearby army responds; the whole pool for a real attack. Nobody chases past the base (leash).
-    const leash = (x, z) => d2(x, z, H.x, H.z) > 34 * 34 && !c.blds.some(b => d2(x, z, b.x, b.z) < 14 * 14);
+    const leash = (x, z) => this._strayed(c, x, z);
     const back = [];
     const responders = c.pool.filter(u => { if (leash(u.x, u.z)) { if (u.order && u.order.type === 'attack') back.push(u.id); return false; } return big >= 3 || d2(u.x, u.z, focus.x, focus.z) < 30 * 30; });
     if (back.length) this.game.cmdMove(back, c.rally.x, c.rally.z);
     if (!nearBase(focus.x, focus.z)) return;
+    if (this.d.militia && this._militia(c, foes, responders, focus)) return;
     this._fight(responders, focus, 10);
     // recall raids if the threat is big; recall the push if it is bigger than what is home
     if (big >= 3 && big > c.pool.length) for (const gr of this.groups) if (gr.kind === 'raid' && gr.phase !== 'back') this._retreat(gr, c);
     if (big >= 6 && big > c.pool.length * 1.5) for (const gr of this.groups) if (gr.kind === 'push' && gr.phase !== 'back') { this._retreat(gr, c, true); this._fight(gr.ids.map(id => this.alive(id)).filter(Boolean), focus, 10); }
+  }
+
+  // (2026-12-23) a rush that is stronger than the soldiers at home (ages 1-3): as many of the nearest villagers as it
+  // takes pick up their tools and fight next to them, as a good player would; they go back to work once it is over
+  // (an attack order ends with its target, then _economy gives the idle villager a job). When even that is not enough
+  // the soldiers wait beside the town center instead of walking into the enemy one by one. Returns true if they wait.
+  _militia(c, foes, resp, focus) {
+    const g = this.game, H = c.home;
+    const pow = t => { const u = UNITS[t]; return u ? costSum(u.cost) * (u.cls === 'siege' ? 0.4 : 1) : 50; };
+    let P = 0, Q = 0, n = 0;
+    for (const m of foes) if (d2(m.x, m.z, focus.x, focus.z) < 16 * 16) { P += pow(m.type); n++; }
+    for (const u of resp) Q += pow(u.type) * (0.4 + 0.6 * u.hp / u.maxHp);
+    if (n < 3) return false;
+    const inb = d2(focus.x, focus.z, H.x, H.z) < 24 * 24;
+    const need = Math.ceil((P * 1.35 - Q) / 33);
+    if (need <= 0) return false;
+    const vs = c.vills.filter(v => v.id !== this.scoutId && v.hp > v.maxHp * 0.45);
+    if (c.age <= 2 && inb && need <= vs.length * 0.8) {
+      let on = 0; const free = [];
+      for (const v of vs) { const o = v.order, t = o && o.type === 'attack' ? this.alive(o.targetId) : null; if (t && t.kind === 'unit') on++; else free.push(v); }
+      free.sort((a, b) => d2(a.x, a.z, focus.x, focus.z) - d2(b.x, b.z, focus.x, focus.z) || a.id - b.id);
+      for (const v of free) { if (on >= need) break; if (d2(v.x, v.z, focus.x, focus.z) > 34 * 34) break; const t = this._nearEnemyUnit(v, 9, false) || this.seenEnt(focus.id); if (t && !t.dead && t.kind === 'unit') { g.cmdAttack([v.id], t.id); on++; } }
+      this.stats.militia = (this.stats.militia || 0) + 1;
+      return false;
+    }
+    if (!c.tc || !c.tc.done || P < Q * 1.8) return false;
+    const far = resp.filter(u => d2(u.x, u.z, H.x, H.z) > 7 * 7 && !this._nearEnemyUnit(u, 4)).map(u => u.id);
+    if (far.length && g.time - (this._holdT || 0) > 3) { this._holdT = g.time; g.cmdMove(far, H.x + (H.x - focus.x) * 0.1, H.z + (H.z - focus.z) * 0.1); }
+    return true;
   }
 
   // send units at the nearest visible enemy around them, else at focus (memory or entity), no repeated orders
@@ -2130,7 +2197,7 @@ export class AIController {
     const moveIds = [];
     for (const u of units) {
       if (!u || u.dead) continue;
-      const d = UNITS[u.type]; if (!d || d.atk <= 0) continue;
+      const d = UNITS[u.type]; if (!d || d.atk <= 0 || u.tg) continue;   // (u.tg: it is in the middle of a war tactic)
       const o = u.order;
       const cur = o && o.type === 'attack' ? g.getEntity(o.targetId) : null;
       const siege = d.cls === 'siege', rangedSiege = siege && d.range > 0;
@@ -2144,12 +2211,12 @@ export class AIController {
         if (!tgt) tgt = this._nearEnemyUnit(u, Math.min(10, uRange + extra), preferVil, siege);
         if (!tgt) tgt = this._nearEnemyBuilding(u, Math.max(12, uRange + 4), focus);
       } else {
-        if (u.type !== 'ram') tgt = this._nearEnemyUnit(u, Math.min(10, uRange + extra), preferVil, siege);
+        if (!isRam(u.type)) tgt = this._nearEnemyUnit(u, Math.min(10, uRange + extra), preferVil, siege);
         if (!tgt && siege) tgt = this._nearEnemyBuilding(u, 12, focus);
       }
       if (!tgt && focus) {
         const fe = this.seenEnt(focus.id);
-        if (fe && this.foe(fe.owner) && !(u.type === 'ram' && fe.kind !== 'building') && !(fe.naval && !(d.range > 0))) tgt = fe;
+        if (fe && this.foe(fe.owner) && !(isRam(u.type) && fe.kind !== 'building') && !(fe.naval && !(d.range > 0))) tgt = fe;
         else if (!fe || fe.dead) { if (!o || o.type !== 'move' || d2(o.x, o.z, focus.x, focus.z) > 16) moveIds.push(u.id); continue; }
       }
       if (!tgt) continue;
@@ -2161,7 +2228,7 @@ export class AIController {
     if (moveIds.length && focus) g.cmdMove(moveIds, focus.x, focus.z);
   }
   _nearEnemyUnit(u, r, preferVil, siege) {
-    const g = this.game, melee = !(UNITS[u.type].range > 0);
+    const g = this.game, ud = UNITS[u.type], melee = !(ud.range > 0), foc = !!this.d.micro, ub = ud.bonus, R0 = melee ? 0 : (ud.range + 1) * (ud.range + 1);
     let best = null, bs = Infinity;
     g._near(u.x, u.z, r, e => {
       if (e.dead || !this.foe(e.owner) || e.aboard || e.garrisoned) return;
@@ -2170,6 +2237,12 @@ export class AIController {
       const dd = d2(e.x, e.z, u.x, u.z); if (dd > r * r) return;
       const ed = UNITS[e.type];
       let s = dd;
+      if (foc) {
+        // (hard, 2026-12-23) whatever is within reach counts as equally near: the weakest one, and the one this unit is good against, first
+        if (R0 && dd < R0) s = R0 * 0.6;
+        s *= 0.45 + 0.55 * e.hp / e.maxHp;
+        const bo = ub && (ub[ed.cls] || (ed.titan && ub.titan)); if (bo > 1) s /= bo;
+      }
       if (ed.cls === 'civil') s *= preferVil ? 0.5 : 2.2;
       if (ed.atk <= 0 && ed.cls !== 'civil') s *= 3;
       if (siege && ed.cls !== 'siege') s *= 1.5;
@@ -2207,7 +2280,7 @@ export class AIController {
     for (const m of this.mem.values()) {
       let val = 0;
       if (m.kind === 'unit' && m.type === 'villager' && now - m.t < 60) val = 10;
-      else if (m.kind === 'unit' && m.type === 'fishboat' && ranged && now - m.t < 60) val = 6;
+      else if (m.kind === 'unit' && isFisher(m.type) && ranged && now - m.t < 60) val = 6;
       else if (m.kind === 'building' && !m.done && m.type !== 'wall') val = 7;
       if (!val) continue;
       if (eb && eb.tc && d2(m.x, m.z, eb.x, eb.z) < 12 * 12) continue;
@@ -2230,7 +2303,7 @@ export class AIController {
     if (this._navCut(c)) return;   // (no land path to the enemy: only the transport landings attack)
     if (this.groups.some(gr => gr.kind === 'raid')) return;
     const size = Math.min(d.raidSize, c.age === 0 ? 3 : d.raidSize);
-    const keep = 2;
+    const keep = d.micro ? Math.max(4, Math.ceil(c.minDef * 0.6)) : 2;   // (hard, 2026-12-23: raids no longer empty the base)
     if (c.pool.length < size + keep) { this.nextRaid = now + 20; return; }
     const cand = c.pool.filter(u => UNITS[u.type].cls !== 'siege').sort((a, b) => this._raidScore(b) - this._raidScore(a)).slice(0, size);
     if (cand.length < 2) { this.nextRaid = now + 20; return; }
@@ -2256,7 +2329,7 @@ export class AIController {
     const pool = c.pool;
     const first = this.pushN === 0;
     const size = first ? d.firstPush : d.pushBase + d.pushGrow * (this.pushN - 1);
-    const late = now > d.pushFrom * MIN + 240 && pool.length >= Math.max(4, size * 0.6);
+    const late = now > d.pushFrom * MIN + 240 && pool.length >= (d.micro ? Math.max(10, size * 0.7) : Math.max(4, size * 0.6));
     if (pool.length < size && !late) return;
     if (!first && c.mil.length < c.armyTarget * 0.75 && pool.length < size * 1.3 && !late) return;
     // better players only push with an edge over the enemy army they have seen (plus its towers);
@@ -2266,7 +2339,7 @@ export class AIController {
       let mine = 0; for (const u of pool) mine += pow(u.type);
       let theirs = 0; for (const m of this.mem.values()) { if (m.kind === 'unit' && m.mil && !m.naval && !m.gone && now - m.t < 180) theirs += pow(m.type); else if (m.kind === 'building' && (m.type === 'tower' || m.type === 'castle')) theirs += m.type === 'castle' ? 600 : 260; }
       const edge = 1 + 0.4 * d.counter;
-      if (mine < theirs * edge) { if (this._edgeWaitT == null) this._edgeWaitT = now; if (now - this._edgeWaitT < 180) return; }
+      if (mine < theirs * edge) { if (this._edgeWaitT == null) this._edgeWaitT = now; if (now - this._edgeWaitT < 180 || (d.micro && mine < theirs * 0.9 && now - this._edgeWaitT < 480)) return; }
     }
     this._edgeWaitT = null;
     // from the middle ages a push against buildings takes siege along: wait up to 90 s for it
@@ -2314,12 +2387,13 @@ export class AIController {
     const keep = Math.max(2, Math.ceil(c.minDef * 0.5));
     const pool = c.pool.slice().sort((a, b) => d2(b.x, b.z, c.home.x, c.home.z) - d2(a.x, a.z, c.home.x, c.home.z));
     const n = pool.length - keep;
-    if (n < 3) return;
+    if (n < (this.d.micro ? Math.min(8, Math.max(4, Math.ceil(gr.ids.length * 0.3))) : 3)) return;   // (hard: whole parties, not three at a time into a lost fight)
     const add = pool.slice(0, n);
     const ids = add.map(u => u.id);
     gr.ids.push(...ids); gr.initial += ids.length; gr.reinfT = now; gr.reinf = (gr.reinf || 0) + ids.length;
     let ax = 0, az = 0, k = 0; for (const id of gr.ids) { const u = this.alive(id); if (u && ids.indexOf(id) < 0) { ax += u.x; az += u.z; k++; } }
-    if (k) g.cmdMove(ids, ax / k, az / k); else g.cmdMove(ids, gr.tx, gr.tz);
+    if (this.d.micro) g.cmdAttackMove(ids, k ? ax / k : gr.tx, k ? az / k : gr.tz);
+    else if (k) g.cmdMove(ids, ax / k, az / k); else g.cmdMove(ids, gr.tx, gr.tz);
   }
 
   // weakest defended production / eco building on the perimeter, then towers, then the town center
@@ -2383,7 +2457,7 @@ export class AIController {
         continue;
       }
       if (gr.kind === 'raid') {
-        if (hp < mhp * 0.4 || foes > live.length || now - gr.start > 160) { this._retreat(gr, c); continue; }
+        if (hp < mhp * (this.d.micro ? 0.6 : 0.4) || foes > live.length * (this.d.micro ? 0.8 : 1) || now - gr.start > 160) { this._retreat(gr, c); continue; }
         if (gr.phase === 'go') {
           if (d2(ax, az, gr.tx, gr.tz) < 11 * 11) gr.phase = 'fight';
           else {
@@ -2524,14 +2598,66 @@ export class AIController {
   _cell(x, z) { const CS = 12, CN = Math.ceil(this.game.map.size / CS); return Math.min(CN - 1, Math.max(0, (z / CS) | 0)) * CN + Math.min(CN - 1, Math.max(0, (x / CS) | 0)); }
   _dropGroup(gr) { const i = this.groups.indexOf(gr); if (i >= 0) this.groups.splice(i, 1); }
 
+  // ---------- war tactics (2026-12-23, src/sim/tactics.js) ----------
+  // Every few seconds, for the soldiers at home and for each push: a wedge charge when the enemy has shooters or engines
+  // to reach, else the Turan crescent when the enemy is about as strong; horse archers and archers step back from
+  // foot soldiers (not from cavalry). Normal only charges now and then; easy uses none.
+  _tactics(c) {
+    const g = this.game, T = this.d.tactics, now = g.time;
+    if (!T || (g.isPeace && g.isPeace()) || now < (this._tacT || 0)) return;
+    this._tacT = now + (T > 1 ? 3 : 9);
+    const parts = this.groups.filter(gr => gr.kind === 'push' && gr.phase !== 'back').map(gr => gr.ids.map(id => this.alive(id)).filter(Boolean));
+    if (this._baseThreat) parts.push(c.pool);
+    for (const us of parts) {
+      const fr = us.filter(u => !u.tg && !u.aboard); if (fr.length < 5) continue;
+      let x = 0, z = 0; for (const u of fr) { x += u.x; z += u.z; } x /= fr.length; z /= fr.length;
+      const near = fr.filter(u => d2(u.x, u.z, x, z) < 12 * 12);
+      const e = { infantry: 0, ranged: 0, cavalry: 0, siege: 0 }; let n = 0, soft = 0, ev = 0, my = 0;
+      for (const m of this.mem.values()) if (m.kind === 'unit' && m.mil && !m.naval && m.st === this.vstamp && d2(m.x, m.z, x, z) < 15 * 15) { e[m.cls] = (e[m.cls] || 0) + 1; n++; ev += costSum(UNITS[m.type].cost); if (UNITS[m.type].range > 0) soft++; }
+      for (const u of near) my += costSum(UNITS[u.type].cost);
+      const kite = T > 1 && n >= 3 && e.infantry > n * 0.55 && e.cavalry <= n * 0.2 && soft <= n * 0.3;
+      const kt = near.filter(u => canTactic(u, 'vurkac') && (u.tac === 'vurkac') !== kite && (!kite || UNITS[u.type].cls === 'cavalry')).map(u => u.id);
+      if (kt.length) g.cmdTactic(kt, 'vurkac');
+      if (n < 5) continue;
+      const mel = near.filter(u => !(UNITS[u.type].range > 0) && canTactic(u, 'yarma')).map(u => u.id);
+      if (mel.length >= 5 && soft >= 2 && g.tacticState(mel, 'yarma').ok) { g.cmdTactic(mel, 'yarma'); this.stats.tactics = (this.stats.tactics || 0) + 1; continue; }
+      const all = near.filter(u => canTactic(u, 'turan') && u.tac !== 'vurkac').map(u => u.id);
+      if (T > 1 && all.length >= 10 && n >= 6 && ev < my * 1.6 && ev > my * 0.4 && g.tacticState(all, 'turan').ok) { g.cmdTactic(all, 'turan'); this.stats.tactics = (this.stats.tactics || 0) + 1; }
+    }
+  }
+  // the weapon of a tower or castle, chosen by what the enemy brings, from resources nothing else needs
+  _towerArms(c) {
+    const g = this.game;
+    if (c.age < 2 || this.d.counter < 0.4 || !c.can || g.time < (this._armT || 0) || c.phase === 'save') return; this._armT = g.time + 15;
+    const e = c.enemySeen; if (!e || e.n < 4) return;
+    const k = e.cls.siege >= e.n * 0.2 && c.age >= TOWER_ARMS.tas.age ? 'tas' : e.cls.cavalry + e.cls.siege >= e.n * 0.4 || e.titans ? 'zenberek' : e.cls.infantry >= e.n * 0.5 ? 'neft' : null;
+    if (!k) return;
+    const cost = {}; for (const r in TOWER_ARMS[k].cost) cost[r] = TOWER_ARMS[k].cost[r] + 150;
+    if (!c.can(cost)) return;
+    const b = c.blds.filter(x => (x.type === 'tower' || x.type === 'castle') && x.done && !x.arm).sort((p, q) => (q.type === 'castle') - (p.type === 'castle') || p.id - q.id)[0];
+    if (b) g.cmdTowerArm(b.id, k);
+  }
+
+  // too far from home for a soldier of the home army. (2026-12-23: the fixed 34 tiles reached the enemy's town on most
+  // maps: the home soldiers chased one by one into it and died there, the army stayed at 5-10 men all match. Now never
+  // past 40 % of the way to the enemy, and a building of ours only counts on our side of that line.)
+  _strayed(c, x, z) {
+    const H = c.home, dd = d2(x, z, H.x, H.z);
+    if (!this.d.tactics) return dd > 34 * 34 && !c.blds.some(b => d2(x, z, b.x, b.z) < 14 * 14);
+    const eb = this.enemyBase(), L = eb ? dhypot(eb.x - H.x, eb.z - H.z) : 90, R = Math.max(14, Math.min(32, L * 0.4));
+    if (dd <= R * R) return false;
+    if (eb && d2(x, z, eb.x, eb.z) < Math.min(26 * 26, L * L * 0.25)) return true;
+    return !c.blds.some(b => b.type !== 'wall' && d2(x, z, b.x, b.z) < 9 * 9);
+  }
+
   // idle soldiers that wandered off gather at the home rally point
   _poolTidy(c) {
     const g = this.game;
-    if (this._defending) return;
-    if (g.time - (this._tidyT || 0) < 5) return; this._tidyT = g.time;
+    if (this._defending && !this.d.tactics) return;
+    if (g.time - (this._tidyT || 0) < (this.d.tactics ? 2 : 5)) return; this._tidyT = g.time;
     const H = c.home;
     const ids = c.pool.filter(u => (!u.order && d2(u.x, u.z, c.rally.x, c.rally.z) > 9 * 9)
-      || (u.order && u.order.type === 'attack' && d2(u.x, u.z, H.x, H.z) > 36 * 36 && !c.blds.some(b => d2(u.x, u.z, b.x, b.z) < 14 * 14))).map(u => u.id);
+      || (u.order && u.order.type === 'attack' && (this.d.tactics ? this._strayed(c, u.x, u.z) : d2(u.x, u.z, H.x, H.z) > 36 * 36 && !c.blds.some(b => d2(u.x, u.z, b.x, b.z) < 14 * 14)))).map(u => u.id);
     if (ids.length) g.cmdMove(ids, c.rally.x, c.rally.z);
   }
 

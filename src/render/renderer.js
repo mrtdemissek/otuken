@@ -8,7 +8,10 @@ import { Floaters } from './floaters.js';
 import { Shake, DamageNumbers, TIER, fallTier } from './feel.js';
 import { OrderLines } from './orderlines.js';
 import { PLAYER_COLORS, BUILDINGS, UNITS } from '../data.js';
-import { loadTrees, treeVersion, treeGeo, glbWarm } from './glb-models.js';
+import { glbWarm } from './glb-models.js';
+import { makeTreeGeos, treeMaterial, treeVariant } from './trees.js';
+import { waterData, waterColors, WATER_VERT, waterFrag } from './water.js';
+import { FISH_MATERIALS } from './fish.js';
 import { texturize } from './textures.js';
 
 const HORIZON = 0xc4dcee;
@@ -238,56 +241,6 @@ void main(){
 const FOW_EDGE = (uv, d, out) => `if (uEdge > 0.5 && ${d} > 0.0) {
   if (${d} >= 3.0) ${out} = 0.0;
   else { float sp = (2.0 + ${d}) / uMapSize * 0.67; float a = 0.0; for (int k = -1; k <= 1; k++) for (int q = -1; q <= 1; q++) a += texture2D(uFowSoft, clamp(${uv} + vec2(float(k), float(q)) * sp, 0.0, 1.0)).r; `;
-
-const WATER_VERT = `
-varying vec3 vWorld;
-void main(){
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorld = wp.xyz;
-  gl_Position = projectionMatrix * viewMatrix * wp;
-}`;
-const WATER_FRAG = `
-uniform float uTime; uniform float uMapSize; uniform float uFogDensity;
-uniform sampler2D uFowSoft; uniform sampler2D uDepth; uniform float uEdge;
-uniform vec3 uSunDir; uniform vec3 uFogColor; uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky;
-varying vec3 vWorld;
-void main(){
-  vec2 p = vWorld.xz;
-  float t = uTime;
-  vec2 g = vec2(0.0);
-  g += vec2(1.0, 0.6) * cos(dot(p, vec2(1.0, 0.6)) * 0.9 + t * 1.1) * 0.10;
-  g += vec2(-0.7, 1.0) * cos(dot(p, vec2(-0.7, 1.0)) * 1.7 + t * 1.6) * 0.07;
-  g += vec2(0.3, -1.0) * cos(dot(p, vec2(0.3, -1.0)) * 3.1 + t * 2.3) * 0.045;
-  g += vec2(1.0, 1.0) * cos(dot(p, vec2(1.0, 1.0)) * 5.3 - t * 2.9) * 0.03;
-  vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
-  vec3 v = normalize(cameraPosition - vWorld);
-  float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-  vec2 uv = p / uMapSize;
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-  float depth = mix(1.0, texture2D(uDepth, (p + 0.5) / (uMapSize + 1.0)).r, inside);
-  vec3 col = mix(uShallow, uDeep, smoothstep(0.0, 0.75, depth));
-  col = mix(col, uSky, clamp(fres * 0.65, 0.0, 1.0));
-  vec3 hv = normalize(uSunDir + v);
-  col += vec3(1.0, 0.95, 0.8) * pow(max(dot(n, hv), 0.0), 140.0) * 1.3;
-  float foam = smoothstep(0.17, 0.0, depth) * (0.55 + 0.45 * sin(depth * 55.0 - t * 2.2 + p.x * 0.9 + p.y * 0.7));
-  foam = clamp(foam, 0.0, 1.0);
-  col = mix(col, vec3(1.0), foam * 0.75);
-  float alpha = mix(0.5, 0.93, smoothstep(0.0, 0.55, depth));
-  alpha = clamp(max(alpha, foam * 0.85) + fres * 0.2, 0.0, 1.0);
-  vec2 fo = max(-uv, uv - 1.0);
-  float fw = texture2D(uFowSoft, clamp(uv, 0.0, 1.0)).r; fw = fw * fw * (3.0 - 2.0 * fw) + (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.02;
-  float fwd = max(fo.x, fo.y) * uMapSize;
-  ${FOW_EDGE('uv', 'fwd', 'fw')}fw = a / 9.0 * (1.0 - smoothstep(0.0, 3.0, fwd)); } }   // outside the map: daylight within a few tiles, like the border hills
-  fw = mix(fw, 1.0, (1.0 - uEdge) * smoothstep(0.5, 7.0, (length(max(fo * uMapSize + 24.0, 0.0)) - 24.0)));
-  col *= mix(0.26, 1.0, fw);
-  float d = distance(cameraPosition, vWorld);
-  float ff = 1.0 - exp(-uFogDensity * uFogDensity * d * d);
-  col = mix(col, uFogColor, ff);
-  col *= mix(1.0, 1.0 - 0.96 * smoothstep(-3.0, 10.0, (length(max(fo * uMapSize + 24.0, 0.0)) - 24.0)), uEdge);
-  gl_FragColor = vec4(col, alpha);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`;
 
 // (owner 2026-12-11: "adaların etrafı kötü duruyor") the coast is cut from tiles, so it ran as square steps and
 // little cliffs. View only: a copy of the heights is blurred in a narrow band around the waterline, so the shore
@@ -534,6 +487,8 @@ export class Renderer {
     this._worldMacro = new Map();
     this._worldBatches = new WorldBatches(this.world);
     this.scene.add(this.world);
+    // (the shoals draw over the water: their unlit materials need the fog-of-war shade too)
+    for (const m of FISH_MATERIALS) if (!m.userData.fow) { m.userData.fow = 1; this.patchMaterial(m); }
 
     this._buildFow();
     this._buildTerrain();
@@ -595,27 +550,18 @@ export class Renderer {
     if (this.world) {
       this._worldBatches.dispose();
       this._worldBatches = null;
-      const keepGeo = new Set(), keepMap = new Set();
-      if (this._emptyGeo) keepGeo.add(this._emptyGeo);
-      for (const k of [0, 1]) {
-        const gg = treeGeo(k);
-        if (!gg) continue;
-        if (gg.whole) keepGeo.add(gg.whole);
-        if (gg.trunk) keepGeo.add(gg.trunk);
-        if (gg.leaf) keepGeo.add(gg.leaf);
-        if (gg.map) keepMap.add(gg.map);
-      }
       this.world.traverse((o) => {
-        if (o.geometry && !keepGeo.has(o.geometry)) o.geometry.dispose();
+        if (o.geometry) o.geometry.dispose();
         if (o.material) {
           const ms = Array.isArray(o.material) ? o.material : [o.material];
-          for (const m of ms) { if (m.map && !keepMap.has(m.map)) m.map.dispose(); m.dispose(); }
+          for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); }
         }
       });
       this.scene.remove(this.world);
       this.world = null;
     }
-    this._treeTexMat = null;
+    for (const set of this._treeGeos || []) if (set) for (const g of set.flat()) g.dispose();   // (also the shapes no chunk is drawing)
+    this._treeGeos = null;
     for (const m of this._markers) { this.scene.remove(m.mesh); m.mesh.material.dispose(); }
     this._markers = [];
     for (const f of this._flashes) { this.scene.remove(f.mesh); f.mesh.material.dispose(); }
@@ -1297,19 +1243,19 @@ export class Renderer {
 
   _buildWater() {
     const N = this.N, W = N + 1, H = this._heights || this.game.map.heights;
-    const d = new Uint8Array(W * W);
-    for (let i = 0; i < d.length; i++) d[i] = clamp(-H[i] / 1.4, 0, 1) * 255;
-    const dt = (this.depthTex = new THREE.DataTexture(d, W, W, THREE.RedFormat, THREE.UnsignedByteType));
+    const dt = (this.depthTex = new THREE.DataTexture(waterData(H, W), W, W, THREE.RGFormat, THREE.UnsignedByteType));
+    const col = waterColors(this.climate || CLIMATES.temperate);
     dt.magFilter = dt.minFilter = THREE.LinearFilter;
     dt.needsUpdate = true;
     this.waterU = {
       uTime: this.shared.uTime, uMapSize: this.shared.uMapSize, uFowSoft: this.shared.uFowSoft, uEdge: this.shared.uEdge,
       uDepth: { value: dt }, uSunDir: { value: this.sunDir },
       uFogColor: { value: new THREE.Color(HORIZON) }, uFogDensity: { value: FOG_DENSITY },
-      uDeep: { value: new THREE.Color((this.climate || CLIMATES.temperate).deep) }, uShallow: { value: new THREE.Color((this.climate || CLIMATES.temperate).shallow) },
+      uDeep: { value: col.deep }, uMid: { value: col.mid }, uShallow: { value: col.shallow },
       uSky: { value: new THREE.Color(0xa9d2f2) },
     };
-    const mat = new THREE.ShaderMaterial({ uniforms: this.waterU, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, transparent: true, depthWrite: false });
+    const mat = new THREE.ShaderMaterial({ uniforms: this.waterU, vertexShader: WATER_VERT, fragmentShader: waterFrag(FOW_EDGE), transparent: true, depthWrite: false });
+    if (this.quality === 'low') mat.defines = { LOWQ: 1 };
     const w = (this.water = new THREE.Mesh(new THREE.PlaneGeometry(N + 600, N + 600).rotateX(-Math.PI / 2), mat));
     w.position.set(N / 2, 0, N / 2);
     w.renderOrder = 1;
@@ -1362,29 +1308,22 @@ export class Renderer {
     this._falling = [];
     const list = [];
     for (const e of this.game.entities.values()) if (e.kind === 'resource' && e.type === 'tree') list.push(e);
-    const trunkMat = texturize(this.patchMaterial(new THREE.MeshLambertMaterial({ color: 0x7a5533 }), { sway: 0.012, hide: true }), 'bark', { scale: 2, str: .55, mot: .2, bump: .5 });   // (bark; no-op with ?doku=0)
-    const leafMat = this.patchMaterial(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { sway: 0.03, hide: true });
-    const bTrunk = new THREE.CylinderGeometry(0.08, 0.14, 1.0, 6).translate(0, 0.5, 0);
-    const bLeaf = this._foliageGeo([
-      new THREE.IcosahedronGeometry(0.62, 1).scale(1, 0.85, 1).translate(0, 1.3, 0),
-      new THREE.IcosahedronGeometry(0.44, 0).translate(0.14, 1.85, 0.06),
-    ]);
-    const pTrunk = new THREE.CylinderGeometry(0.07, 0.12, 0.8, 6).translate(0, 0.4, 0);
-    const pLeaf = this._foliageGeo([
-      new THREE.ConeGeometry(0.58, 1.15, 7).translate(0, 1.15, 0),
-      new THREE.ConeGeometry(0.4, 1.0, 7).translate(0, 1.95, 0),
-    ]);
+    const mat = this.patchMaterial(treeMaterial(), { sway: 0.028, hide: true });
+    // (owner 2026-12-23: "ağaç modelleri geliştirilmeli") 3 shapes per kind, trunk and crown in one geometry each
+    this._treeGeos = [null, null];   // [high, low], made when first wanted
+    const geos = () => { const q = this.quality === 'low' ? 1 : 0; return this._treeGeos[q] || (this._treeGeos[q] = makeTreeGeos(!!q)); };
+    this._treeShapes = geos;
     // Trees are drawn in chunks of TREE_CHUNK x TREE_CHUNK tiles, each its own instanced mesh with a bounding
     // sphere: the camera and the sun's shadow camera skip every chunk they do not see (one mesh for the whole map
     // drew all forests twice a frame, the biggest GPU cost on large maps).
     // (owner 2026-12-12: the round low-poly tree mixed in, in stands, for variety) pines mostly up high, round trees
     // mostly low; a slow noise turns whole stands to the other kind
     const kindOf = (e) => (e.variant & 8 ? (e.variant & 4 ? 1 : 0) : this._treeKind(e.x, e.z, this.heightAt(e.x, e.z)));   // (the sim decides the kind: wood differs)
-    const keyOf = (kind, x, z) => kind + ':' + Math.floor(x / TREE_CHUNK) + ':' + Math.floor(z / TREE_CHUNK);
+    const varOf = (kind, x, z) => treeVariant(kind, x, z, vnoise(x * 0.11 + 5, z * 0.11 + 9));
+    const keyOf = (kind, x, z) => kind + ':' + varOf(kind, x, z) + ':' + Math.floor(x / TREE_CHUNK) + ':' + Math.floor(z / TREE_CHUNK);
     const caps = new Map();
     for (const e of list) { const k = keyOf(kindOf(e), e.x, e.z); caps.set(k, (caps.get(k) || 0) + 1); }
-    const geos = [[bTrunk, bLeaf], [pTrunk, pLeaf]];
-    const mk = (geo, mat, n, cx, cz) => {
+    const mk = (geo, n, cx, cz) => {
       const m = new THREE.InstancedMesh(geo, mat, n);
       m.count = 0; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = true;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1400,49 +1339,21 @@ export class Renderer {
       let tm = this.treeMeshes.get(key);
       if (!tm) {
         const n = (caps.get(key) || 0) + 24, cx = (Math.floor(x / TREE_CHUNK) + 0.5) * TREE_CHUNK, cz = (Math.floor(z / TREE_CHUNK) + 0.5) * TREE_CHUNK;
-        tm = { trunk: mk(geos[kind][0], trunkMat, n, cx, cz), leaf: mk(geos[kind][1], leafMat, n, cx, cz), n: 0, cap: n, kind };
-        this._treeLook(tm);   // (a generated tree if its file has loaded already)
+        const shape = varOf(kind, x, z);
+        tm = { mesh: mk(geos()[kind][shape], n, cx, cz), n: 0, cap: n, kind, shape };
         this.treeMeshes.set(key, tm);
       }
       return tm;
     };
     const KT = this.climate || CLIMATES.temperate;
     this._leafCols = [KT.leaf.map((c) => new THREE.Color(c)), KT.pine.map((c) => new THREE.Color(c))];
+    this._birchCol = new THREE.Color(0xe4bc3c);
     for (const e of list) this._addTree(e);
     for (const tm of this.treeMeshes.values()) {
-      tm.trunk.instanceMatrix.needsUpdate = true; tm.leaf.instanceMatrix.needsUpdate = true;
-      if (tm.leaf.instanceColor) tm.leaf.instanceColor.needsUpdate = true;
+      tm.mesh.instanceMatrix.needsUpdate = true;
+      if (tm.mesh.instanceColor) tm.mesh.instanceColor.needsUpdate = true;
     }
     this._treeScan = 0;
-    this._treeV = treeVersion();
-    try { loadTrees(); } catch (err) { /* procedural trees */ }
-  }
-
-  // a tree chunk in the generated tree look (glb-models.js): a textured tree is drawn whole by the crown mesh with
-  // its own material (the climate colour only tints it lightly), the trunk mesh then draws nothing
-  _treeLook(tm) {
-    const gg = treeGeo(tm.kind);
-    if (!gg || tm.look === gg) return;
-    this._worldBatches.dirty = true;
-    tm.look = gg;
-    if (gg.whole) {
-      this._treeTexMat = this._treeTexMat || [];
-      let m = this._treeTexMat[tm.kind];
-      if (!m) m = this._treeTexMat[tm.kind] = this.patchMaterial(new THREE.MeshLambertMaterial({ map: gg.map }), { sway: 0.03, hide: true });
-      this._emptyGeo = this._emptyGeo || new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3));
-      tm.trunk.geometry = this._emptyGeo; tm.trunk.visible = false;   // (nothing to draw: no empty draw call, main pass or shadow)
-      tm.leaf.geometry = gg.whole; tm.leaf.material = m;
-      // the instance colours were the climate's leaf colours (multiplying a grey crown): now only a light tint
-      if (tm.leaf.instanceColor) {
-        const a = tm.leaf.instanceColor.array;
-        for (let i = 0; i < a.length; i++) a[i] = 0.72 + 0.28 * Math.min(1, a[i] * 2.2);
-        tm.leaf.instanceColor.needsUpdate = true;
-      }
-      tm.tex = true;
-    } else {
-      if (gg.trunk) tm.trunk.geometry = gg.trunk;
-      tm.leaf.geometry = gg.leaf;
-    }
   }
 
   // 1 = pine, 0 = round tree: by height, a slow noise flips some stands so both kinds show up in places (view only)
@@ -1465,12 +1376,14 @@ export class Renderer {
       rot: h * Math.PI * 2, amt: e.amount, fall: -1,
     };
     this.trees.set(e.id, rec); this._treeIdxAdd(rec);
-    tm.trunk.count = tm.leaf.count = tm.n;
+    tm.mesh.count = tm.n;
     this._setTree(rec, this._amtScale(rec), 0);
-    const c = this._leafCols[kind][v].clone().multiplyScalar(0.9 + h * 0.25);
-    if (tm.tex) { c.r = 0.72 + 0.28 * Math.min(1, c.r * 2.2); c.g = 0.72 + 0.28 * Math.min(1, c.g * 2.2); c.b = 0.72 + 0.28 * Math.min(1, c.b * 2.2); }
-    tm.leaf.setColorAt(rec.idx, c);
-    if (tm.leaf.instanceColor) tm.leaf.instanceColor.needsUpdate = true;
+    const c = this._leafCols[kind][v].clone();
+    if (tm.shape === 2 && !kind) c.lerp(this._birchCol, this.climate && this.climate.snowy ? 0.25 : 0.8);   // (the kayın's crown is yellow)
+    // (a small difference from tree to tree: a shade lighter or darker, a touch warmer or cooler)
+    c.offsetHSL((hash2(e.x * 7.7, e.z * 1.3) - 0.35) * 0.016, 0, 0).multiplyScalar(0.9 + h * 0.22);
+    tm.mesh.setColorAt(rec.idx, c);
+    if (tm.mesh.instanceColor) tm.mesh.instanceColor.needsUpdate = true;
   }
 
   _amtScale(rec) {
@@ -1487,10 +1400,8 @@ export class Renderer {
     const s = rec.s * mul;
     d.scale.set(s, s * rec.sy, s);
     d.updateMatrix();
-    tm.trunk.setMatrixAt(rec.idx, d.matrix);
-    tm.leaf.setMatrixAt(rec.idx, d.matrix);
-    tm.trunk.instanceMatrix.needsUpdate = true;
-    tm.leaf.instanceMatrix.needsUpdate = true;
+    tm.mesh.setMatrixAt(rec.idx, d.matrix);
+    tm.mesh.instanceMatrix.needsUpdate = true;
   }
 
   _fellTree(e) {
@@ -1506,11 +1417,6 @@ export class Renderer {
 
   _updateTrees(dt) {
     if (!this.treeMeshes) return;
-    // generated tree models arrived: every chunk swaps its trunk / crown look (instances stay as they are)
-    if (this._treeV !== treeVersion()) {
-      this._treeV = treeVersion();
-      for (const tm of this.treeMeshes.values()) this._treeLook(tm);
-    }
     // falling animation
     for (let i = this._falling.length - 1; i >= 0; i--) {
       const rec = this._falling[i];
@@ -1730,7 +1636,7 @@ export class Renderer {
       if (proj === 'stone') { this.fx.burst('dust', px, py, pz); this.fx.burst('debris', px, py - 0.4, pz); this.fx.burst('stone', px, py, pz); }
       if (target && target.kind === 'building') this.fx.burst(proj ? 'dust' : 'spark', px, py, pz);
       else if (target && target.kind === 'unit') {
-        const siege = target.type === 'ram' || target.type === 'catapult' || target.type === 'cannon' || target.type === 'artillery';
+        const siege = UNITS[target.type]?.cat === 'siege' || UNITS[target.type]?.cat === 'ship';
         this.fx.burst(siege ? 'spark' : 'blood', px, py, pz);
       } else this.fx.burst('hit', px, py, pz);
     });
@@ -1780,9 +1686,27 @@ export class Renderer {
       const y = this.groundY(at.x, at.z) + (at === b ? Math.min(4.2, 1.3 + (b.size || 1) * 0.36) : 2.2);
       this.floaters.add(at.x, y, at.z, res, amount, at.id, this._fv);
     });
+    // (2026-12-23) a war tactic is called: a ring of dust under the troop; the trap closes or the wedge breaks in: sparks and a jolt
+    on('tactic', ({ x, z, on: st, hit, flee, owner }) => {
+      if (x == null || !vis(x, z) || (st === false && !hit) || (flee && g.isEnemy(g.me ?? 0, owner))) return;
+      const y = this.groundY(x, z);
+      if (hit) { this.fx.burst('spark', x, y + 0.7, z); this.fx.burst('dust', x, y + 0.2, z); jolt(TIER.shot, x, z); }
+      else this.fx.courseDust(x, y + 0.1, z, 5, 5, 26);
+    });
+    on('raise', ({ x, z }) => { if (x != null && vis(x, z)) { const y = this.groundY(x, z); this.fx.burst('soul', x, y + 0.2, z); this.fx.burst('dust', x, y + 0.1, z); } });
+    // Erlik Han calls: the ground breaks open round him; his gift of life: cold motes on those he gives it to
+    on('lordCall', ({ e }) => {
+      if (!e || !vis(e.x, e.z)) return; const y = this.groundY(e.x, e.z);
+      for (let i = 0; i < 11; i++) { const a = i / 11 * Math.PI * 2; this.fx.burst('coldfire', e.x + Math.sin(a) * 2.7, y + 0.15, e.z + Math.cos(a) * 2.7); }
+      this.fx.courseDust(e.x, y + 0.1, e.z, 6, 6, 8); jolt(TIER.titanHit, e.x, e.z);
+    });
+    on('lordHeal', ({ targets }) => {
+      let n = 0; for (const t of targets || []) { if (n >= 8) break; if (!t || t.dead || t.aboard || t.garrisoned || !g.isEntityVisible(t)) continue; this.fx.burst('heal', t.x, this.groundY(t.x, t.z) + 0.6, t.z); n++; }
+    });
+    on('towerArm', ({ e }) => { if (e && vis(e.x, e.z)) this.fx.burst('sparkle', e.x, this.groundY(e.x, e.z) + 3, e.z); });
     on('gatherTick', ({ unit, res }) => {
       if (!unit || !vis(unit.x, unit.z)) return;
-      if (unit.type === 'fishboat') {
+      if (unit.type === 'fishboat' || unit.type === 'mavna') {
         let x = unit.x, z = unit.z;
         const t = unit.targetId != null && g.getEntity ? g.getEntity(unit.targetId) : null;
         if (t) { x = x + (t.x - x) * 0.55; z = z + (t.z - z) * 0.55; }
@@ -1849,6 +1773,12 @@ export class Renderer {
     this.renderer.setPixelRatio(low ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = !low;
     this.sun.castShadow = !low;
+    if (this.water) this.water.material.defines = low ? { LOWQ: 1 } : {};   // (the scene traverse below recompiles)
+    if (this.treeMeshes) {   // (low: the lighter tree shapes)
+      const g = this._treeShapes();
+      for (const tm of this.treeMeshes.values()) tm.mesh.geometry = g[tm.kind][tm.shape];
+      this._worldBatches.dirty = true;
+    }
     if (this.decor) {
       for (const m of this.decor.grass) m.visible = !low;
       for (const m of this.decor.flowers) m.visible = !low;

@@ -43,6 +43,6 @@ ok(all('atliokcu') > 0, 'Atlı Okçu trained');
 ok(kazik.size > 0, 'a Demir Kazık was built');
 ok(maxTitans <= TITAN_MAX, `never more than ${TITAN_MAX} titans a player (max seen ${maxTitans})`);
 ok(nan === 0, 'no NaN in the AI villager split');
-ok(Object.values(UNITS).filter(u => u.titan).length === 3, 'three titans in the data');
+ok(Object.values(UNITS).filter(u => u.titan).length === 4, 'four titans in the data');
 console.log(fails.length ? fails.length + ' FAILURES' : 'ALL OK');
 process.exit(fails.length ? 1 : 0);

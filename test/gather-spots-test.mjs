@@ -28,7 +28,7 @@ function campSpot(g, type, cl) {
 }
 // n villagers sent to one tile of a `type` cluster next to a finished drop-off; returns the game and the villagers
 export function scenario(GameC, { type, n, seed = 11, mapSize = 128, camp }) {
-  const g = new GameC({ mapSize, enemies: 1, difficulty: 'easy', seed });
+  const g = new GameC({ noAutoWork: true, mapSize, enemies: 1, difficulty: 'easy', seed });
   g.ais.length = 0; // player 0 only
   const cl = findCluster(g, type, type === 'tree' ? 12 : 3); if (!cl) return null;
   const s = campSpot(g, camp, cl); if (!s) return null;

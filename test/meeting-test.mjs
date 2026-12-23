@@ -7,7 +7,7 @@ import { BUILDINGS, UNITS, AGES } from '../src/data.js';
 const fails = [];
 const ok = (c, m) => { if (!c) { fails.push(m); console.log('  FAIL', m); } else console.log('  ok  ', m); return !!c; };
 const step = (g, sec) => { for (let i = 0, n = Math.round(sec * 30); i < n; i++) g.update(1 / 30); };
-const mk = (o = {}) => { const g = new Game(Object.assign({ mapSize: 256, enemies: 1, difficulty: 'easy', seed: 11, mapType: 'plains' }, o)); g.ais.length = 0; g.quests = { list: [], update() {}, serialize() { return null; }, load() {} }; return g; };
+const mk = (o = {}) => { const g = new Game(Object.assign({ noAutoWork: true, mapSize: 256, enemies: 1, difficulty: 'easy', seed: 11, mapType: 'plains' }, o)); g.ais.length = 0; g.quests = { list: [], update() {}, serialize() { return null; }, load() {} }; return g; };
 // a free spot for a building of `type` near player 0's town center
 const spot = (g, type, r0 = 8) => { const p = g.players[0]; for (let r = r0; r < 60; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue; const tx = (p.startX | 0) + dx, tz = (p.startZ | 0) + dz; if (g.canPlace(type, tx, tz, 0)) return [tx, tz]; } return null; };
 const inside = (u, b) => (u.x | 0) >= b.tx && (u.x | 0) < b.tx + b.size && (u.z | 0) >= b.tz && (u.z | 0) < b.tz + b.size;

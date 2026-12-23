@@ -9,7 +9,7 @@ import { UNITS, BUILDINGS } from '../src/data.js';
 const fails = [];
 const ok = (c, m) => { if (!c) { fails.push(m); console.log('  FAIL', m); } else console.log('  ok  ', m); return !!c; };
 const step = (g, sec) => { for (let i = 0, n = Math.round(sec * 30); i < n; i++) g.update(1 / 30); };
-const mk = (o = {}) => { const g = new Game(Object.assign({ mapSize: 256, enemies: 1, difficulty: 'easy', seed: 11, mapType: 'plains' }, o)); g.ais.length = 0; g.quests = { list: [], update() {}, serialize() { return null; }, load() {} }; return g; };
+const mk = (o = {}) => { const g = new Game(Object.assign({ mapSize: 256, enemies: 1, difficulty: 'easy', seed: 11, mapType: 'plains', noAutoWork: true }, o)); g.ais.length = 0; g.quests = { list: [], update() {}, serialize() { return null; }, load() {} }; return g; };
 const nearest = (g, x, z, f) => { let best = null, bd = Infinity; for (const e of g.entities.values()) { if (e.dead || !f(e)) continue; const d = Math.hypot(e.x - x, e.z - z); if (d < bd) { bd = d; best = e; } } return best; };
 const free = (g, type, x0, z0, r0 = 4) => { for (let r = r0; r < 60; r++) for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) { if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue; const tx = (x0 | 0) + dx, tz = (z0 | 0) + dz; if (g.canPlace(type, tx, tz, 0)) return [tx, tz]; } return null; };
 const only = (A) => { if (process.argv[2] && !process.argv[2].includes(A)) return false; return true; };

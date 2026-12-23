@@ -17,7 +17,7 @@ function clearArea(g, x0, z0, x1, z1) {
 }
 
 function makeGame() {
-  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 17, startRes: 'high', mapType: 'continent' });
+  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 17, startRes: 'high', mapType: 'continent', noAutoWork: true });
   g.ais.length = 0;
   for (const u of [...g.units]) if (u.owner === 1) g._kill(u);
   return g;

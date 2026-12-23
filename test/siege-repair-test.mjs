@@ -8,7 +8,7 @@ const fails = [];
 const ok = (c, m) => { if (!c) fails.push(m); console.log((c ? '  ok   ' : '  FAIL ') + m); return !!c; };
 
 function mk() {
-  const g = new Game({ mapSize: 160, mapType: 'plains', seed: 7, enemies: 1, difficulty: 'easy', startRes: 'high', startAge: 2 });
+  const g = new Game({ noAutoWork: true, mapSize: 160, mapType: 'plains', seed: 7, enemies: 1, difficulty: 'easy', startRes: 'high', startAge: 2 });
   g.ais.length = 0;
   for (const u of [...g.units]) if (u.owner === 1) g._kill(u);
   const N = g.map.size;

@@ -14,7 +14,7 @@ for (const k of Object.keys(p.res)) p.res[k] = 1e7;
 p.res.bor = 1e7;
 p.popCap = 1000;
 const titans = Object.keys(UNITS).filter(k => UNITS[k].titan);
-ok(titans.length === 3, 'three titans: ' + titans.join(', '));
+ok(titans.length === 4, 'four titans: ' + titans.join(', '));
 // a finished temple of each, so queues are not the limit
 const temples = [];
 for (let i = 0; i < 6; i++) {
@@ -22,12 +22,14 @@ for (let i = 0; i < 6; i++) {
   temples.push(b);
 }
 const trainOne = (t) => temples.some(b => g.train(b.id, t));
+const cap = t => UNITS[t].max || TITAN_MAX;   // (2026-12-23: only one Erlik Han)
 for (const t of titans) {
-  for (let i = 0; i < TITAN_MAX; i++) ok(trainOne(t), `${t} #${i + 1} may be trained`);
-  ok(!trainOne(t), `${t} #${TITAN_MAX + 1} is refused`);
-  ok(g.titanCount(0, t) === TITAN_MAX, `${TITAN_MAX} ${t} counted`);
+  for (let i = 0; i < cap(t); i++) ok(trainOne(t), `${t} #${i + 1} may be trained`);
+  ok(!trainOne(t), `${t} #${cap(t) + 1} is refused`);
+  ok(g.titanCount(0, t) === cap(t), `${cap(t)} ${t} counted`);
 }
-ok(g.titanCount(0) === TITAN_MAX * titans.length, `${TITAN_MAX * titans.length} titans in all`);
+const all = titans.reduce((n, t) => n + cap(t), 0); ok(all === 10 && g.titanCount(0) === all, `${all} titans in all`);
+{ const c = UNITS.erlik.cost, o = ['tepegoz', 'sahmaran', 'evren']; ok(Object.keys(c).every(k => Math.abs(c[k] - o.reduce((n, t) => n + UNITS[t].cost[k], 0)) <= 50), 'Erlik Han costs as much as the other three together'); }
 
 if (fails.length) { console.log('\n' + fails.length + ' failed'); process.exit(1); }
 console.log('\nall ok');

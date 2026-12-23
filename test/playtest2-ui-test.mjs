@@ -5,7 +5,7 @@ import { Game, CMD_METHODS, unitOrderKey } from '../src/sim/game.js';
 const fails = [];
 const ok = (c, m) => { if (!c) fails.push(m); console.log((c ? '  ok   ' : '  FAIL ') + m); return !!c; };
 const run = (g, s) => { for (let i = 0; i < Math.round(s * 30); i++) g.update(1 / 30); };
-const cfg = me => ({ mapSize: 96, seed: 5, mp: true, me,
+const cfg = me => ({ mapSize: 96, seed: 5, mp: true, noAutoWork: true, me,
   players: [{ kind: 'human', team: 1, name: 'A' }, { kind: 'human', team: 1, name: 'B' }, { kind: 'human', team: 2, name: 'C' }] });
 const spot = (g, type, pid, r0 = 6) => { const p = g.players[pid]; for (let r = r0; r < r0 + 20; r++) for (let k = 0; k < 24; k++) { const a = k / 24 * 6.283, tx = Math.round(p.startX + Math.cos(a) * r), tz = Math.round(p.startZ + Math.sin(a) * r); if (g.canPlace(type, tx, tz, pid)) return [tx, tz]; } return null; };
 

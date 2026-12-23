@@ -24,7 +24,7 @@ function shutIn(pid) {
     if (u.naval || u.aboard) continue;
     if (!near(u.x | 0, u.z | 0, 1)) out.push(u.type + '#' + u.id);
     const o = u.order && u.order.type === 'return' ? u.order.resume : u.order, t = o && o.targetId != null ? g.getEntity(o.targetId) : null;
-    if (t && !t.dead && t.kind === 'resource' && !near(t.x | 0, t.z | 0, 1)) out.push('resource of ' + u.id);
+    if (t && !t.dead && t.kind === 'resource' && !g.buildings.some(b => b.done && b.owner === pid && b.type === 'minecamp' && t.x > b.tx - 1.1 && t.x < b.tx + b.size + 1.1 && t.z > b.tz - 1.1 && t.z < b.tz + b.size + 1.1) && !near(t.x | 0, t.z | 0, 1)) out.push('resource of ' + u.id);
   }
   for (const b of g.buildingsOf(pid)) if (b.type !== 'wall' && b.type !== 'gate' && !near(b.tx, b.tz, b.size)) out.push(b.type + '#' + b.id);
   return out;

@@ -27,8 +27,8 @@ for (const [kind, tbl] of [['unit', UNITS], ['building', BUILDINGS], ['tech', TE
   }
 }
 // a building's command card has 14 places (the 15th is the delete button)
-for (const [k, b] of Object.entries(BUILDINGS)) if ((b.trains || []).length + (b.researches || []).length > 14) fail('too many buttons on ' + k);
-for (const u of Object.keys(UNITS)) if (!Object.values(BUILDINGS).some(b => b.trains.includes(u))) fail('unit not trainable: ' + u);
+for (const [k, b] of Object.entries(BUILDINGS)) if ((b.trains || []).filter(u => !UNITS[u].slotOf).length + (b.researches || []).length > 14) fail('too many buttons on ' + k);
+for (const u of Object.keys(UNITS)) if (!UNITS[u].life && !Object.values(BUILDINGS).some(b => b.trains.includes(u))) fail('unit not trainable: ' + u);
 
 // every unit / building / tech icon must resolve to a symbol present in assets/icons/icons.svg
 applyIcons();

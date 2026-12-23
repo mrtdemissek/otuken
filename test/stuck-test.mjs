@@ -19,7 +19,7 @@ function clearArea(g, x0, z0, x1, z1) {
 }
 
 function makeGame(seed = 11, mapSize = 224, mapType = 'continent') {
-  const g = new Game({ mapSize, enemies: 1, difficulty: 'easy', seed, startRes: 'high', mapType });
+  const g = new Game({ mapSize, enemies: 1, difficulty: 'easy', seed, startRes: 'high', mapType, noAutoWork: true });
   g.ais.length = 0;
   for (const u of [...g.units]) if (u.owner === 1) g._kill(u);
   // no wild predators: this tests paths, and a wolf pack that a map script change puts nearby (2026-12-14, seed 11) chases

@@ -287,15 +287,15 @@ console.log('\n-- 6) AI tower budgeting & siege vs towers');
   ok(!Object.keys(ai.errors).length, 'AI siege push without errors ' + JSON.stringify(ai.errors));
 }
 {
-  // 6b) AI protects its age-up stone (reaches Age 2 without stalling) and builds 300-stone towers once stone floats
+  // 6b) AI protects its age-up stone (reaches Age 2 without stalling)  (2026-12-23: a minute later than before, with 20 soldiers at home instead of 14) and builds 300-stone towers once stone floats
   const g = new Game({ mapSize: 256, mapType: 'plains', enemies: 1, difficulty: 'normal', startRes: 'normal', startAge: 1, sandbox: false, seed: 7 });
   g.quests = { list: [], update() {}, serialize() { return null; }, load() {} };
   const ai = g.ais[0];
   let age2At = null;
   g.events.on('ageUp', ({ owner, age }) => { if (owner === 1 && age === 2 && age2At == null) age2At = g.time / 60; });
-  for (let i = 0; i < 16 * 60 * 30 && !g.over && age2At == null; i++) g.update(DT);
+  for (let i = 0; i < 18 * 60 * 30 && !g.over && age2At == null; i++) g.update(DT);
   const vills = g.unitsOf(1).filter(u => u.type === 'villager').length;
-  ok(age2At != null && age2At <= 15.5 && vills >= 25, `normal AI reaches Age 2 without starving economy (Age 2 at ${age2At != null ? age2At.toFixed(1) + 'm' : 'never'}, ${vills} villagers)`);
+  ok(age2At != null && age2At <= 17.5 && vills >= 25, `normal AI reaches Age 2 without starving economy (Age 2 at ${age2At != null ? age2At.toFixed(1) + 'm' : 'never'}, ${vills} villagers)`);
   // Once in Age 2 with floating stone (above next age-up and shopping list), AI builds a 300-stone tower sensibly
   g.players[1].res.stone += 3500; g.players[1].res.wood += 1000;
   for (let i = 0; i < 120 * 30 && !g.over; i++) g.update(DT);

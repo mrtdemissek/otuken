@@ -18,7 +18,7 @@ function clearArea(g, x0, z0, x1, z1) {
 
 // 1. Villager gathering wood builds a house -> resumes woodcutting afterwards
 {
-  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 31, startRes: 'high', mapType: 'continent' });
+  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 31, startRes: 'high', mapType: 'continent', noAutoWork: true });
   g.ais.length = 0;
   g.players[0].age = 1;
   clearArea(g, 55, 55, 105, 105);
@@ -39,7 +39,7 @@ function clearArea(g, x0, z0, x1, z1) {
 
 // 2. Villager mining gold builds a 3-piece wall line -> resumes gold mining after whole line completes
 {
-  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 31, startRes: 'high', mapType: 'continent' });
+  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 31, startRes: 'high', mapType: 'continent', noAutoWork: true });
   g.ais.length = 0;
   g.players[0].age = 1;
   clearArea(g, 55, 55, 105, 105);
@@ -57,7 +57,7 @@ function clearArea(g, x0, z0, x1, z1) {
 
 // 3. Idle villager (no prior task) builds a house -> returns to idle as before
 {
-  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 31, startRes: 'high', mapType: 'continent' });
+  const g = new Game({ mapSize: 160, enemies: 1, difficulty: 'easy', seed: 31, startRes: 'high', mapType: 'continent', noAutoWork: true });
   g.ais.length = 0;
   g.players[0].age = 1;
   clearArea(g, 55, 55, 105, 105);

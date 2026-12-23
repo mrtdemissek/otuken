@@ -509,66 +509,6 @@ export function addGlbPiece(body, type, era, color, w, h, d, x, z, rot) {
   return true;
 }
 
-// ---------- trees ----------
-// Two generated trees (assets/models/trees/broad.glb, pine.glb) replace the renderer's procedural broadleaf / pine.
-// Textured files (the painted building style, ~800 triangles and one small texture each) are drawn whole by the
-// renderer's crown mesh with their texture (trunk mesh emptied); untextured ones are split by colour into a trunk and
-// a grey-shaded crown the climate tints. Height as the procedural trees, crown squeezed to their width so forests
-// read as separate trees. The renderer swaps its tree chunks' geometry once a file has loaded (treeGeo / treeVersion).
-// [height, max crown width]; empty (owner 2026-12-12: "modellemeli ağaçlar çok kastırıyor ... normal halindeki ağaç"):
-// the generated pine model is off, both kinds are the renderer's light low-poly trees. Was { pine: [2.6, 1.0] }.
-const TREES = {};
-const TREE_GEO = {};
-let treeVer = 0, treesStarted = false;
-function prepTree(scene, height, width) {
-  let mesh = null; scene.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
-  if (!mesh) return null;
-  const g = plainGeo(mesh), map = mesh.material && mesh.material.map;
-  g.computeBoundingBox();
-  const b = g.boundingBox, k = height / ((b.max.y - b.min.y) || 1);
-  g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
-  g.scale(k, k, k);
-  g.computeBoundingBox();
-  const q = g.boundingBox, sq = Math.min(1, width / (Math.max(q.max.x - q.min.x, q.max.z - q.min.z) || 1));
-  g.scale(sq, 1, sq);
-  if (map) { g.computeVertexNormals(); g.computeBoundingSphere(); return { whole: g, map }; }
-  const P = g.attributes.position.array, C = g.attributes.color ? g.attributes.color.array : null;
-  if (!C) return null;
-  const tr = [], lf = [], lc = [];
-  for (let t = 0; t < P.length / 9; t++) {
-    let r = 0, gg = 0, bb = 0;
-    for (let v = 0; v < 3; v++) { r += C[t * 9 + v * 3]; gg += C[t * 9 + v * 3 + 1]; bb += C[t * 9 + v * 3 + 2]; }
-    const leafy = gg > r * 1.05 && gg > bb;
-    const dst = leafy ? lf : tr;
-    for (let i = 0; i < 9; i++) dst.push(P[t * 9 + i]);
-    if (leafy) { const l = (r + gg + bb) / 9; for (let v = 0; v < 3; v++) lc.push(l, l, l); }
-  }
-  if (!lf.length) return null;
-  let avg = 0; for (let i = 0; i < lc.length; i += 3) avg += lc[i]; avg = avg / (lc.length / 3) || 1;
-  for (let i = 0; i < lc.length; i++) lc[i] = Math.min(1.25, Math.max(.45, lc[i] / avg * .85));
-  const mk = (arr, col) => {
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-    if (col) geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    geo.computeVertexNormals(); geo.computeBoundingSphere(); return geo;
-  };
-  return { trunk: tr.length ? mk(tr) : null, leaf: mk(lf, lc) };
-}
-export function loadTrees() {
-  if (treesStarted || !enabled()) return;
-  treesStarted = true;
-  if (!loader) { loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder); }
-  for (const kind of Object.keys(TREES)) {
-    loadGlb('trees/' + kind + '.glb', (gltf) => {
-      try { const r = prepTree(gltf.scene, TREES[kind][0], TREES[kind][1]); if (r) { TREE_GEO[kind] = r; treeVer++; } }
-      catch (err) { console.warn('[glb] tree failed', kind, err); }
-    }, (err) => console.warn('[glb] tree load failed', kind, err && err.message));
-  }
-}
-export function treeVersion() { return treeVer; }
-// kind 0 = broadleaf, 1 = pine (the renderer's tree kinds): { whole, map } (textured) or { trunk, leaf }, null while
-// not loaded
-export function treeGeo(kind) { return TREE_GEO[kind ? 'pine' : 'broad'] || null; }
-
 // ---------- farm crops ----------
 // One generated wheat clump (assets/models/trees/crop.glb, ~100 flat-coloured triangles) replaces the farm's tuft
 // shape for every age. Normalised to a 1 x 1 x 1 box standing on y = 0 like the tuft; its colours become a grey

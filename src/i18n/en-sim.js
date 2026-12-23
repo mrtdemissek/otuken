@@ -215,4 +215,18 @@ export default {
   'En az {0} farklı bina türü gerekli (ev ve sur hariç)': 'At least {0} different building types needed (houses and walls do not count)',
   '{0} gerekli': '{0} needed',
   'Bu çağda biraz daha kalmalısın ({0} dk)': 'You must stay in this age a little longer ({0} min)',
+  // (2026-12-23) new units, war tactics, tower weapons
+  'Bilinmeyen taktik': 'Unknown tactic',
+  'Bunu yalnız okçular ve atlı okçular yapar': 'Only archers and horse archers can do this',
+  'Bunu yalnız piyade ve okçular yapar': 'Only infantry and archers can do this',
+  'Bu birlikler taktik uygulayamaz': 'These units cannot carry out a tactic',
+  'En az 8 asker gerekir': 'Needs at least 8 soldiers',
+  'En az 5 asker gerekir': 'Needs at least 5 soldiers',
+  'Barış süresinde saldırılamaz': 'No attacks during the peace period',
+  'Askerler dinleniyor': 'The soldiers are resting',
+  'En az 3 yakın dövüşçü gerekir': 'Needs at least 3 melee soldiers',
+  'Yakında görünen düşman ordusu yok': 'No enemy army in sight nearby',
+  'Turan bozuldu: düşman yeme gelmedi': 'Turan failed: the enemy did not take the bait',
+  'Hilal kapandı! Düşman çemberde.': 'The crescent has closed! The enemy is surrounded.',
+  'Turan tutmadı: düşman peşinizden gelmedi': 'Turan failed: the enemy did not follow you',
 };

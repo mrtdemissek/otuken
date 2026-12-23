@@ -1,5 +1,5 @@
 // Mouse / keyboard input: selection, commands, placement, camera.
-import { BUILDINGS, UNITS, isDropCamp, isWorker, specOf, SPEC_JOBS } from './data.js';
+import { BUILDINGS, UNITS, isDropCamp, isWorker, specOf, SPEC_JOBS, isFisher } from './data.js';
 import { RES_ICONS } from './icons.js';
 import { MINE_CAP, NO_ROTATE, cargoCap } from './sim/game.js';
 import { tr } from './i18n.js';
@@ -8,7 +8,7 @@ import { pickCursor, cursorCss } from './cursor.js';
 export function isIdleMilitary(u) {
   if (u.dead || u.aboard || u.garrisoned || u.state !== 'idle' || u.order) return false;
   const d = UNITS[u.type];
-  return !!d && d.cls !== 'civil' && u.type !== 'fishboat' && u.type !== 'transport';
+  return !!d && d.cls !== 'civil' && !isFisher(u.type) && u.type !== 'transport';
 }
 
 const DRAG_PX = 5;
@@ -741,13 +741,13 @@ export class Input {
           if (!silent) { this.sfx('error'); this.app.ui?.hint?.('peace', tr('🕊 Barış süresi devam ediyor — düşmana saldırılamaz.'), 'warn', 3); }
           return;
         }
-        const war = ships.filter(id => { const u = this.ent(id); return u && !['fishboat', 'transport'].includes(u.type); });
+        const war = ships.filter(id => { const u = this.ent(id); return u && !isFisher(u.type) && u.type !== 'transport'; });
         if (war.length && game.cmdAttack(war, target.id, queue)) { ok(target.x, target.z, C_ATTACK); }
         const rest = ships.filter(id => !war.includes(id));
         if (rest.length && g) game.cmdMove(rest, g.x, g.z, queue);
         return;
       }
-      const fish = ships.filter(id => this.ent(id)?.type === 'fishboat');
+      const fish = ships.filter(id => isFisher(this.ent(id)?.type));
       const others = ships.filter(id => !fish.includes(id));
       if (fish.length && target.kind === 'resource' && (target.type === 'fish' || target.res === 'fish')) {
         game.cmdGather(fish, target.id); ok(target.x, target.z, C_GATHER);
@@ -980,7 +980,7 @@ export class Input {
     const ids = this.game.unitsOf(this.me()).filter(u => {
       if (u.dead || u.aboard || u.garrisoned) return false;
       const d = UNITS[u.type];
-      return !!d && d.cls !== 'civil' && u.type !== 'fishboat' && u.type !== 'transport';
+      return !!d && d.cls !== 'civil' && !isFisher(u.type) && u.type !== 'transport';
     }).map(u => u.id);
     if (!ids.length) {
       this.game.events.emit('notify', { text: tr('Askerî birlik yok.'), type: 'info' });

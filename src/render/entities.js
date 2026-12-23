@@ -4,14 +4,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUILDINGS } from '../data.js';
 import { TEX_ON, YENI2, texturize } from './textures.js';
 import { updateConstruction, disposeConstruction, updateRepair, cutMaterial } from './construction.js';
-import { SEA_BUILD, SEA_UNITS, makeSeaUnit, seaAnimUnit, seaAnimBuilding, makeFish, seaAnimFish, seaMask, pastureSheepK, dockY, SEA_K, shipModelReady } from './models-sea.js';
+import { SEA_BUILD, SEA_UNITS, makeSeaUnit, seaAnimUnit, seaAnimBuilding, seaMask, pastureSheepK, dockY, SEA_K, shipModelReady } from './models-sea.js';
+import { makeFish, seaAnimFish } from './fish.js';
 import { StaticBatches } from './static-batch.js';
 import { wolfHeadGeo, WOLF_EYES } from './wolf-head.js';
 import { makeHorseSculpt } from './horse-sculpt.js';
 import { HORSE_ON, HORSE_SCALE, HORSE_MAT, HORSE_DEPTH, loadHorse, horseReady, horseLook, horseStep, horseRide, horseSeat, HorseBatch } from './horse-batch.js';
 import { FX_ON, FX_T, fxFire, fxLava, fxWater, fxFlag, FLAG_GEO } from './fx-shaders.js';
 import { setFowPatch, loadGlbModels, loadEra, glbVersion, hasGlb, glbPlanned, eraSettled, STONE_WALLS, addGlbBuilding, addGlbPiece, addGlbOwn, hasOwnT, glbChimneys, loadCrop, cropGeo, loadSea, hasSea, dockFile, addSeaModel, glbWarmColors, wallEra } from './glb-models.js';
-import { dressInit, dressed, ageDress, dressHuman, dressHorse, dressBozkurt, dressTepegoz, dressSahmaran, dressEvren, dressSiege } from './unit-dress.js';
+import { dressInit, dressed, ageDress, dressHuman, dressHorse, dressBozkurt, dressTepegoz, dressSahmaran, dressEvren, dressSiege, dressErlik, dressKormos } from './unit-dress.js';
 
 const PI = Math.PI;
 
@@ -2366,6 +2367,10 @@ const KIT = {
   tepegoz: { tepegoz: 1, big: 2.3 },
   sahmaran: { sahmaran: 1, big: 1.8 },
   evren: { evren: 1, big: 2.5 },
+  // (owner 2026-12-23) Erlik Han of the underworld, the Körmös he raises, the Levent of the dock
+  erlik: { erlik: 1, big: 2.1, mounted: 1 },
+  kormos: { kormos: 1 },
+  levent: { weapon: 'sword', shield: 1, helm: 'band', legs: 0x2f4a5e },
 };
 const CARRY_M = { wood: MT.wood, food: MT.red, stone: MT.stone, gold: MT.gold, bor: MINE_BOR };
 
@@ -2376,7 +2381,7 @@ const CARRY_M = { wood: MT.wood, food: MT.red, stone: MT.stone, gold: MT.gold, b
 const NEW_BODY = !(typeof location !== 'undefined' && /[?&]karakter=eski\b/.test(location.search));
 // (2026-12-22) people, horses and beasts in the dress of the new buildings: see unit-dress.js. ?birim=eski: as before
 const DRESS = !(typeof location !== 'undefined' && /[?&]birim=eski\b/.test(location.search));
-if (DRESS) dressInit({ mat, mk, bx, cy, cn, sp, piv, G });
+dressInit({ mat, mk, bx, cy, cn, sp, piv, G });
 const BOOT_M = mat(0x3b2a1d, .9, 0);
 const SG = { wetfelt: mat(0x6e6252, .97, 0) };   // siege gear (2026-12-14)
 const UG = { robe: mat(0x3a2c26, .95, 0), fire: mat(0xff8a2a, .5, 0, 0xff5a10), red: mat(0xa3201c, .85, 0), wolf: mat(0x8d8b86, .95, 0), dark: mat(0x2b2a30, .9, 0), falcon: mat(0x7a5634, .9, 0) };   // unit gear
@@ -2429,12 +2434,13 @@ function specGear(P, spec, A) {
 }
 
 function makeHuman(g, color, k, P, age, type) {
-  if (DRESS && dressed(type, k)) return dressHuman(g, color, type, k, P, age);
+  if (DRESS && !k.kormos && dressed(type, k)) return dressHuman(g, color, type, k, P, age);
   const AR = Math.max(0, Math.min(4, age | 0)), V = !!k.villager;
   if (k.healer) return makeHealer(g, color, P, AR);
   if (DRESS && k.tepegoz) return dressTepegoz(g, color, P, AR);
   if (DRESS && k.sahmaran) return dressSahmaran(g, color, P, AR);
   if (DRESS && k.evren) return dressEvren(g, color, P, AR);
+  if (k.erlik) return dressErlik(g, color, P, AR); if (k.kormos) return dressKormos(g, color, P);
   if (k.tepegoz) return makeTepegoz(g, color, P, AR);
   if (k.sahmaran) return makeSahmaran(g, color, P, AR);
   if (k.evren) return makeEvren(g, color, P, AR);
@@ -2836,7 +2842,7 @@ function makeUnit(type, color, age, own) {   // (own: the caller draws the stepp
   }
 }
 // (rig, height and picking box of the siege engines, as their old models below)
-const SIEGE_BOX = { ram: ['ram', .9, .8, 1.3], catapult: ['catapult', 1.5, .8, 1.3], artillery: ['catapult', 1.8, .96, 1.56], cannon: ['catapult', .9, .9, 1.3] };
+const SIEGE_BOX = { ram: ['ram', .9, .8, 1.3], catapult: ['catapult', 1.5, .8, 1.3], artillery: ['catapult', 1.8, .96, 1.56], cannon: ['catapult', .9, .9, 1.3], okaraba: ['catapult', 1, .9, 1.3], neftatan: ['catapult', .95, .85, 1.4], gokates: ['catapult', 1.35, 1, 1.4], demirkoc: ['ram', 1.05, .9, 1.5] };
 function makeUnitRaw(type, color, age, own) {
   const legacy = age < 0, A = legacy ? 2 : age;
   const root = new THREE.Group(), inner = new THREE.Group(); root.add(inner);
@@ -2845,7 +2851,7 @@ function makeUnitRaw(type, color, age, own) {
   const k = KIT[type];
   if (k && !k.cav) {
     makeHuman(inner, color, k, P, A, type); inner.scale.setScalar(.72);
-    if (k.big) { inner.scale.multiplyScalar(k.big); h *= k.big; pw *= k.big; pd *= k.big; P.big = k.big; }   // (Tepegöz)
+    if (k.big) { inner.scale.multiplyScalar(k.big); h *= k.big; pw *= k.big; pd *= k.big; P.big = k.big; if (k.mounted) { h *= 1.75; pw *= 1.3; pd *= 2; } }   // (Tepegöz; Erlik Han on his bull)
   }
   else if (k && k.cav) {
     rig = 'cav'; h = 1.25; pw = .6; pd = 1.0;
@@ -2868,10 +2874,10 @@ function makeUnitRaw(type, color, age, own) {
     const r = piv(P.hbody, 0, .42, -.02); makeHuman(r, color, k, P, A, type);
     P.legL.rotation.set(-1.1, 0, .45); P.legR.rotation.set(-1.1, 0, -.45);
     inner.scale.setScalar(.72);
-  } else if (DRESS && SIEGE_BOX[type]) {
+  } else if (SIEGE_BOX[type] && (DRESS || type === 'okaraba' || type === 'neftatan' || type === 'gokates' || type === 'demirkoc')) {
     const q = SIEGE_BOX[type]; rig = q[0]; h = q[1]; pw = q[2]; pd = q[3];
     dressSiege(type, inner, color, P, A);
-    if (type === 'artillery') inner.scale.setScalar(1.2);
+    if (type === 'artillery') inner.scale.setScalar(1.2); else if (type === 'demirkoc') inner.scale.setScalar(1.15);
   } else if (type === 'ram') {
     // (friends' notes 2026-12-14: new siege designs) a ram under a roof of wet felt on wooden ribs; an iron ram's head on the log
     rig = 'ram'; h = .9; pw = .8; pd = 1.3;
@@ -3339,6 +3345,8 @@ const PROJ = {
   bullet: [G.cbox, mat(0xffe08a, .4, 0, 0xffc040), .025, .025, .55],
   stone: [G.sph, MT.stone, .2, .2, .2],
   cannonball: [G.sph, MT.black, .16, .16, .16],
+  neft: [G.sph, mat(0xff9a3a, .5, 0, 0xff5a10), .13, .13, .3],   // burning naphtha (sim: projectile.neft)
+  soul: [G.sph, mat(0xa8f4d8, .5, 0, 0x3fd0a0), .2, .2, .55],    // the cold fire Erlik Han throws
 };
 
 function grpStatic(g) { return !g || (g.visible && g.scale.x === 1 && g.scale.y === 1 && g.scale.z === 1 && g.position.y === 0); }
@@ -4214,6 +4222,26 @@ export class EntityView {
     }
   }
 
+  // Erlik Han on his bull (owner 2026-12-23: "boğanın üstünde gibi hareket etmiyor"): he never steps or swings his arms. The
+  // bull walks, heavy, the diagonal legs together; he sits it, swaying from the hips, the reins in his left hand, the staff
+  // upright in his right. He strikes by lowering the staff at the foe; when he calls the dead the bull rears and he lifts both hands
+  _animLord(v, e, t, gt, walking) {
+    const P = v.P, w = v.bw = (v.bw || 0) + ((walking ? 1 : 0) - (v.bw || 0)) * .12, s = t * 5.2, sm = (x) => x * x * (3 - 2 * x), cl = (x) => Math.max(0, Math.min(1, x));
+    const k = e.attackT == null ? 9 : gt - e.attackT, c = e.castT == null ? 9 : gt - e.castT;
+    const call = c >= 0 && c < 2 ? sm(cl(c / .35)) * sm(cl((2 - c) / .7)) : 0, hit = (k >= 0 && k < 1 ? sm(cl(k / .12)) * sm(cl((1 - k) / .75)) : 0) * (1 - call);
+    for (let i = 0; i < 4; i++) P.ml[i].rotation.x = Math.sin(s + (i === 0 || i === 3 ? 0 : PI)) * .42 * w * (1 - call) + (i < 2 ? -.75 * call + Math.sin(t * 9 + i * 2) * .12 * call : .34 * call);
+    const r = .34 * call, sway = Math.sin(s) * .045 * w + Math.sin(t * .8) * .008, bob = Math.abs(Math.sin(s)) * .03 * w + Math.sin(t * 1.6) * .006 * (1 - w);
+    P.mount.rotation.x = -r; P.mount.position.y = bob + .48 * Math.sin(r); P.mount.position.z = -.48 * (1 - Math.cos(r)); P.mount.rotation.z = Math.sin(s) * .018 * w;
+    P.mhead.rotation.x = .1 + Math.sin(s * 2) * .05 * w + Math.sin(t * .9) * .05 * (1 - w) + r * .5 - hit * .12; P.mhead.rotation.y = Math.sin(t * .47) * .12 * (1 - w) * (1 - call);
+    const lean = r * .8 + Math.sin(s * 2 + .6) * .025 * w + hit * .1;
+    P.torso.rotation.x = lean; P.torso.rotation.z = -sway; P.head.rotation.x = -call * .25; P.head.rotation.y = Math.sin(t * .4) * .35 * (1 - w * .6) * (1 - Math.max(hit, call));
+    const la = -1.02 + Math.sin(s * 2) * .03 * w, ra = -.62 + Math.sin(s * 2 + 1) * .02 * w;
+    P.armL.rotation.x = la + (-2.5 - la) * call; P.armL.rotation.z = -.32 * (1 - call) + .35 * call;
+    P.armR.rotation.x = ra + (-1.45 - ra) * hit + (-2.55 - ra) * call; P.armR.rotation.z = -.12 - .2 * call;
+    P.staffP.rotation.x = -P.armR.rotation.x - lean + r + hit * .95; P.staffP.rotation.z = -P.armR.rotation.z + sway;
+    P.mtail.rotation.z = Math.sin(t * 1.9) * .3; P.orbs.rotation.y = t * (.7 + call * .5) + (v.osp = (v.osp || 0) + call * .06); P.orbs.position.y = 1.3 + Math.sin(t * 1.3) * .06 + call * .5;
+  }
+
   // gp / amp (deer): a gait phase and leg swing that follow the drawn speed; others step at a fixed pace
   _animHorse(v, e, t, walking, gp, amp) {
     const hl = v.P.hl;
@@ -4254,13 +4282,13 @@ export class EntityView {
     if (e.kind === 'resource' && e.alive === false && !e.dead) { inner.rotation.z = PI / 2; inner.position.y = .12; return y; }   // a hunted animal's carcass lies on its side
     if (e.dead || e.anim === 'die') {
       const d = Math.max(0, gt - (e.deathTime == null ? gt : e.deathTime)), p = Math.min(1, d / .5);
-      if (v.rig === 'human') { inner.rotation.x = -PI / 2 * p; inner.position.y = .08 * p - (d > 2 ? (d - 2) * .22 : 0); }
-      else { inner.rotation.z = PI / 2 * p * (v.rig === 'cav' || v.rig === 'deer' || v.rig === 'cart' ? 1 : .35); inner.position.y = .12 * p - (d > 2 && e.kind !== 'resource' ? (d - 2) * .3 : 0); }   // (a predator carcass stays lying until hunted out)
+      if (v.rig === 'human' && !P.mount) { inner.rotation.x = -PI / 2 * p; inner.position.y = .08 * p - (d > 2 ? (d - 2) * .22 : 0); }
+      else { inner.rotation.z = PI / 2 * p * (v.rig === 'cav' || v.rig === 'deer' || v.rig === 'cart' || P.mount ? 1 : .35); inner.position.y = .12 * p - (d > 2 && e.kind !== 'resource' ? (d - 2) * .3 : 0); }   // (a predator carcass stays lying until hunted out)
       return y;
     }
     const walking = e.anim === 'walk';
     switch (v.rig) {
-      case 'human': this._animHuman(v, e, t, gt, false); break;
+      case 'human': if (P.mount) this._animLord(v, e, t, gt, walking); else this._animHuman(v, e, t, gt, false); break;
       case 'cav':
         if (P.steppe) {
           const sp = snap || !(dt > 0) ? 0 : Math.hypot(v.x - ox, v.z - oz) / dt;
@@ -4467,7 +4495,7 @@ export class EntityView {
       const p = arr[i];
       let r = this.projs.get(p.id);
       if (!r) {
-        const type = p.type === 'arrow' && p.bolt ? 'bolt' : PROJ[p.type] ? p.type : 'arrow';
+        const by = p.magic && this.game.getEntity ? this.game.getEntity(p.srcId) : null, type = p.neft ? 'neft' : by && by.type === 'erlik' ? 'soul' : p.type === 'arrow' && p.bolt ? 'bolt' : PROJ[p.type] ? p.type : 'arrow';
         const hs = Math.imul(p.id ^ 0x9e3779b9, 0x85ebca6b) >>> 0, h1 = (hs & 1023) / 1023, h2 = ((hs >>> 10) & 1023) / 1023;
         r = { id: p.id, type, px: p.x, py: p.y, pz: p.z, qx: 0, qy: 0, qz: 0, qw: 1, seen: f, pt: p.t, off: 0, k: 1 + 0.2 * h1, w: (h2 - 0.5) * (type === 'bolt' ? 0.12 : 0.36) };
         this.projs.set(p.id, r);
@@ -4491,6 +4519,9 @@ export class EntityView {
       r.px = p.x; r.py = p.y; r.pz = p.z;
       const tx = x | 0, tz = z | 0;
       if (!fog || tx < 0 || tz < 0 || tx >= N || tz >= N || fog[tz * N + tx] === 2) {
+        r.vis = f;
+        if (p.neft && this.fx && this.fx.smoke && (r.sm = (r.sm || 0) + 1) % 5 === 0) this.fx.smoke(x, y, z);
+        if (r.type === 'soul' && this.fx && (r.sm = (r.sm || 0) + 1) % 2 === 0) this.fx.burst('wisp', x, y, z);
         const d = PROJ[r.type];
         let b = this._pb.get(r.type);
         if (!b) { b = new IBatch(this.scene, d[0], d[1], 0, true, false); b._k = r.type; this._pb.set(r.type, b); }
@@ -4499,7 +4530,7 @@ export class EntityView {
       }
     }
     for (const r of this.projs.values()) {
-      if (r.seen !== f) this.projs.delete(r.id);
+      if (r.seen !== f) { if ((r.type === 'neft' || r.type === 'soul') && r.vis === r.seen && this.fx) this.fx.burst(r.type === 'neft' ? 'fire' : 'soul', r.px, r.py, r.pz); this.projs.delete(r.id); }
     }
   }
 

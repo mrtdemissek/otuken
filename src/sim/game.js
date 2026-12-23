@@ -1,5 +1,6 @@
 // Ötüken — headless simulation core (pure JS, no DOM/three)
-import { AGES, RES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS, FARM_SLOTS, isWorker, specOf, isDropCamp, SPEC_JOBS, SPEC_RATE, SPEC_CARRY } from '../data.js';
+import { AGES, RES, UNITS, BUILDINGS, TECHS, PLAYER_COLORS, FARM_SLOTS, isWorker, specOf, isDropCamp, SPEC_JOBS, SPEC_RATE, SPEC_CARRY, isFisher, isRam, TOWER_ARMS } from '../data.js';
+import { TACTICS, cmdTactic, tacticState, tickTactics, kite, atkK, takeK, speedK, DIG_S } from './tactics.js';
 import { tr } from '../i18n.js';
 import { dsin, dcos, datan2, dhypot, sq } from './dmath.js';
 import { scriptNile, scriptLand } from './mapscript.js';
@@ -10,17 +11,29 @@ const MOVE_REACH = 2, MOVE_LEASH = 5;   // a moving unit fights foes within its 
 // (owner 2026-11-20) at most this many villagers of one player work one stone / gold deposit (a cluster of mine tiles)
 // at a time, so a growing economy has to go out and take other deposits. Per player: a rival cannot lock you out of
 // your own gold by parking villagers on it.
-export const MINE_CAP = 8;
+export const MINE_CAP = 10;   // (owner 2026-12-23, gold is wanted by every army of the later ages: 8 -> 10)
 // (2026-12-13) mine tiles worked through deposits and MINE_CAP: stone and gold never run out, bor (the titans' fuel)
 // does: BOR_TILE a tile, a few deposits on the map
 const MINE_T = { stone: 1, gold: 1, bor: 1 };
-export const BOR_TILE = 250;
+export const BOR_TILE = 700;   // (owner 2026-12-23: bor is not for sale any more, so one deposit gives more: 250 -> 700)
 // titans (UNITS[].titan): at most TITAN_MAX of each titan alive or queued a player; the Demir Kazık hits them for KAZIK_TITAN_ATK
 export const TITAN_MAX = 3, KAZIK_TITAN_ATK = 250;
 // how many land units a ship carries (UNITS[].cargo; owner 2026-12-14: 50 a transport)
 export const cargoCap = (t) => (UNITS[t.type] && UNITS[t.type].cargo) || 10;
 // an idle villager takes up an unfinished own building after IDLE_BUILD_S seconds, within IDLE_BUILD_R tiles
 export const IDLE_BUILD_S = 1.5, IDLE_BUILD_R = 30;
+// (owner 2026-12-23 "ihtiyaca göre madene yönelmeli ... altına fokus yapmalılar") an idle villager of a human player finds
+// work by itself: IDLE_WORK_S after its job ran out, IDLE_WAIT_S after the player walked it somewhere, never after "Dur"
+// (u.rest). ECO_SHARE: the share of the workers each resource should get per age, from what that age's units, techs and
+// the next age-up cost (gold grows with every age); _ecoNeed weighs it with the workers and the stock there are now.
+export const IDLE_WORK_S = 2, IDLE_WAIT_S = 15;
+export const ECO_SHARE = [
+  { food: 0.52, wood: 0.38, stone: 0.1, gold: 0 },
+  { food: 0.38, wood: 0.26, stone: 0.1, gold: 0.26 },
+  { food: 0.32, wood: 0.18, stone: 0.12, gold: 0.38 },
+  { food: 0.29, wood: 0.15, stone: 0.11, gold: 0.45 },
+  { food: 0.27, wood: 0.13, stone: 0.1, gold: 0.5 },
+];
 const FARM_SPOT_S = 5;   // seconds a farmer hoes on one spot of his plot before moving on along the row
 import { AIController } from './ai.js';
 import { QuestSystem } from './quests.js';
@@ -67,7 +80,7 @@ const DEF_LEASH = 5;
 // body radius per class for the idle separation (two infantry stay 0.56 apart as before; siege engines need more room)
 const SEP_R = { siege: 0.75, cavalry: 0.38, other: 0.28 };
 // ship body radii matching the 3x drawn hulls (SEA_K) so ships do not overlap on water
-const SHIP_SEP = { fishboat: 1.2, transport: 1.7, galley: 1.8, ironclad: 1.9, galleon: 2.1 };
+const SHIP_SEP = { fishboat: 1.2, mavna: 1.6, neftkayigi: 1.5, transport: 1.7, galley: 1.8, ironclad: 1.9, galleon: 2.1 };
 const WALL_TRY = 4;   // out-of-range targets a shooter tests for a wall in the way per scan (see _acquire)
 const CELL = 4;
 const FF_GAP = 15;   // ticks between two rebuilds of one group's stale flow field (see _flowField)
@@ -76,7 +89,7 @@ const BG_CELL = 16;   // cell size of the building grid behind _acquire (see _bC
 const FP_KEEP = 1500;   // _findPath searches above this many nodes are kept for an identical repeat (see _fpc)
 const FF_MARGIN = 32;   // a group's field reaches this many steps beyond its furthest unit (see _ffSweep)
 const FF_SEG = 64;   // cells of one flow-field route; a unit asks for the next stretch at its end (cheap: the field stays)
-const TRADE_VAL = { food: 1, wood: 1, stone: 1.3, gold: 2, bor: 4 };   // (bor: owner 2026-12-13 "bor madeni pazarda hiç yok"; dear, it is scarce)
+const TRADE_VAL = { food: 1, wood: 1, stone: 1.3, gold: 2, bor: 4 };   // (bor: owner 2026-12-23 "pazardan bor alınmamalı": it can be sold, never bought, see tradeRate)
 const BARTER_BONUS = 1.15;   // resource for resource at the market: one step, a bit better than selling then buying
 const TRIBUTE_RES = ['food', 'wood', 'stone', 'gold'];
 // pacing: construction takes 1.6x and every production/research/age queue 1.5x longer (all players alike);
@@ -114,7 +127,9 @@ export const TOWER_AGE_ATK = 5;
 // - fish shoals hold more than a berry bush and refill faster (FISH_AMOUNT, FISH_REGEN /s); fishing boats gather
 //   FISH_RATE food/s (a villager on berries 0.4) and carry FISH_CAP
 // - coastal defence: towers and castles reach ships TOWER_SEA_REACH tiles farther and hit them x TOWER_SHIP_MUL
-export const FISH_AMOUNT = 1500, FISH_REGEN = 0.5, FISH_RATE = 0.8, FISH_CAP = 20, FISH_MAX = 3;   // FISH_MAX: boats that fish one shoal side by side (more crowd the hulls; see _navFish)
+// (owner 2026-12-23 "denizden yemek üretimi arttırılmalı": rate 0.8 -> 1.15, load 20 -> 30, regen 0.5 -> 0.9; the big
+// fishing barge (UNITS[].fish) multiplies rate and load; a rich shoal is fished faster than a thin one, see _navFish)
+export const FISH_AMOUNT = 1500, FISH_REGEN = 0.9, FISH_RATE = 1.15, FISH_CAP = 30, FISH_MAX = 3;   // FISH_MAX: boats that fish one shoal side by side (more crowd the hulls; see _navFish)
 export const TOWER_SEA_REACH = 4, TOWER_SHIP_MUL = 2.5;
 const SHIP_BONUS = { ship: TOWER_SHIP_MUL };
 // the temple heals own units within this many tiles of its centre (the view draws it when a temple is selected)
@@ -176,13 +191,14 @@ export function effectiveRange(kind, type, p) {
   const d = UNITS[type];
   if (!d || !(d.range > 0)) return 0;
   const mod = (m && m.range && m.range[d.cls]) || 0;
+  if (d.ownRange) return d.range + mod;   // (2026-12-23: Oklu Araba, Neftatan, Gök Ateşi, Neft Kayığı keep their own reach)
   if (d.cls === 'siege') return Math.max(d.range, effectiveRange('building', 'tower', p)) + mod;
   // (owner 2026-12-11: "gemilerin menzilleri kulelerle aynı olmalı") warships reach at least as far as the owner's tower
   if (d.cls === 'ship') return Math.max(d.range, effectiveRange('building', 'tower', p)) + mod;
   return d.range + mod;
 }
 // commands a client may send over the network (Game.execCommand); the app may wrap these on the instance
-export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdRepair', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'cmdQueueFront', 'cmdUnitQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell', 'cmdSurrender'];
+export const CMD_METHODS = ['cmdMove', 'cmdAttack', 'cmdGather', 'cmdBuild', 'cmdRepair', 'cmdStop', 'cmdExplore', 'cmdBoard', 'cmdUnload', 'cmdReturn', 'placeBuilding', 'placeLine', 'train', 'research', 'ageUp', 'cancelQueue', 'cmdQueueFront', 'cmdUnitQueue', 'setRally', 'trade', 'deleteEntity', 'cmdOpenGate', 'cmdTribute', 'cmdGroup', 'cmdStance', 'cmdFormation', 'cmdTactic', 'cmdTowerArm', 'cmdAttackMove', 'cmdPatrol', 'cmdRotateBuilding', 'cmdMoveBuilding', 'cmdTownBell', 'cmdSurrender'];
 const CMD_SET = new Set(CMD_METHODS);
 // buildings turn in quarter turns (b.rot 0..3, view only: footprints are square), except these
 export const NO_ROTATE = new Set(['wall', 'gate', 'farm', 'tower', 'dock']);   // (the renderer never turns a tower or a dock)
@@ -311,7 +327,7 @@ export class Game {
     this.time = 0; this.nextId = 1; this.over = null;
     this.rs = (this.cfg.seed | 0) || 1;
     this.entities = new Map(); this.units = []; this.buildings = []; this.deer = []; this._angry = [];
-    this.projectiles = []; this.players = [];
+    this.projectiles = []; this.tacs = []; this.players = [];
     this.fogVersion = 0; this._fogT = 0; this._winT = 2; this._uaT = 0; this._uaLast = -1e9; this._uaX = null; this._uaZ = 0; this._popWarnT = 0;
     const N = this.cfg.mapSize;
     this.fog = new Uint8Array(N * N);
@@ -432,6 +448,8 @@ export class Game {
         if (method === 'cmdMove' && Array.isArray(a[5]) && fin(a[5][0]) && fin(a[5][1])) { a[4] = null; a[5] = [a[5][0], a[5][1]]; a.length = 6; } else if (a.length > 4) a.length = 4; break;
       case 'cmdStance': a[0] = ids(a[0]); if (!a[0].length || !STANCES.includes(a[1])) return false; break;
       case 'cmdFormation': a[0] = ids(a[0]); if (!a[0].length || !FORMATIONS.includes(a[1])) return false; break;
+      case 'cmdTactic': a[0] = ids(a[0]); if (!a[0].length || !key(TACTICS, a[1])) return false; a.length = 2; break;
+      case 'cmdTowerArm': if (!own(a[0]) || !key(TOWER_ARMS, a[1])) return false; a.length = 2; break;
       case 'cmdAttack': case 'cmdGather': case 'cmdBuild': case 'cmdRepair': case 'cmdStop': case 'cmdExplore': case 'cmdBoard': case 'cmdReturn':
         a[0] = ids(a[0]); if (!a[0].length) return false; break;
       case 'cmdUnload': if (!own(a[0]) || !fin(a[1]) || !fin(a[2])) return false; break;
@@ -813,7 +831,7 @@ export class Game {
         for (let k = 0; k < left * 30 && left > 0; k++) {
           const cx = 6 + this.rand() * (N - 12), cz = 6 + this.rand() * (N - 12);
           if (!land(cx | 0, cz | 0) || sDist(cx, cz) < Math.min(40, N * 0.3)) continue;
-          if (clump('bor', cx, cz, 4, 2, BOR_TILE + 100) >= 3) left--;
+          if (clump('bor', cx, cz, 4, 2, BOR_TILE + 300) >= 3) left--;
         }
       }
       this.rs = rs0;
@@ -1559,7 +1577,7 @@ export class Game {
     return best;
   }
   tradeRate(sell, buy, owner = 0) {
-    if (!TRADE_VAL[sell] || !TRADE_VAL[buy] || sell === buy) return 0; const p = this.players[owner], k = 0.7 * (1 + (p ? p.mods.trade : 0));
+    if (!TRADE_VAL[sell] || !TRADE_VAL[buy] || sell === buy || buy === 'bor') return 0; const p = this.players[owner], k = 0.7 * (1 + (p ? p.mods.trade : 0));
     // barter (neither side gold, owner playtest 2026-11-14): priced like selling for gold and buying back, as one
     // step 15 % better (100 wood -> 56 food; was 70, cheaper than going through gold)
     if (sell !== 'gold' && buy !== 'gold') return Math.round(100 * TRADE_VAL[sell] / TRADE_VAL[buy] * k * k * BARTER_BONUS);
@@ -1919,7 +1937,8 @@ export class Game {
   // fishing; patrols) never finishes on its own, so nothing queued behind it would ever run. Queuing behind one ends it now
   // (queued open-ended orders are dropped the same way); a villager walking to drop off a load delivers it first.
   _setOrder(u, o, queue) {
-    u.explore = false; if (u.hsId) u.hsId = 0; if (u.sheltered && !(o && o.bell)) { u.sheltered = 0; delete u.bellTask; }
+    if (u.tg && !this._tacSet) delete u.tg;   // (any other order takes the unit out of the running tactic)
+    u.explore = false; if (u.rest) delete u.rest; if (u.hsId) u.hsId = 0; if (u.sheltered && !(o && o.bell)) { u.sheltered = 0; delete u.bellTask; }
     if (queue && o && o.type === 'move' && o.pat) {
       let po = null;
       for (let i = u.queue.length - 1; i >= 0; i--) { const q = u.queue[i]; if (q && q.type === 'move' && q.pat) { po = q; break; } }
@@ -2098,7 +2117,7 @@ export class Game {
     }
     let ok = false; const hl = [], fighters = [];
     for (const u of us) { if (u.type === 'healer') { if (this.isEnemy(u.owner, t.owner)) hl.push(u); continue; }
-      if (!this._foe(u.owner, t) || UNITS[u.type].atk <= 0) continue; if (u.type === 'ram' && t.kind !== 'building') continue; if (t.naval && !(UNITS[u.type].range > 0)) continue; this._setOrder(u, { type: 'attack', targetId }, queue); fighters.push(u.id); ok = true; }
+      if (!this._foe(u.owner, t) || UNITS[u.type].atk <= 0) continue; if (isRam(u.type) && t.kind !== 'building') continue; if (t.naval && !(UNITS[u.type].range > 0)) continue; this._setOrder(u, { type: 'attack', targetId }, queue); fighters.push(u.id); ok = true; }
     if (hl.length) {
       if (fighters.length) {
         for (const h of hl) this._setOrder(h, { type: 'escort', follow: fighters.slice(), targetId, et: 0 }, queue);
@@ -2185,7 +2204,21 @@ export class Game {
     let n = 0; for (const u of this._live(ids)) { const d = UNITS[u.type]; if (d.cls === 'civil' || !(d.atk > 0)) continue; u.stance = stance === 'aggressive' ? undefined : stance; n++; }
     return n > 0;
   }
-  cmdStop(ids) { for (const u of this._live(ids)) { if (u.order && u.order.type === 'gather') this._unhunt(u.order); if (u.sheltered) { u.sheltered = 0; delete u.bellTask; } u.order = null; u.queue.length = 0; u.path = null; u.pk = null; u.targetId = null; u.state = 'idle'; u.anim = 'idle'; } return true; }
+  // war tactics (tactics.js) and the weapon of a tower / castle (data.js TOWER_ARMS)
+  cmdTactic(ids, k) { return cmdTactic(this, ids, k); }
+  tacticState(ids, k) { return tacticState(this, ids, k); }
+  _tr(s) { return tr(s); }
+  isVisibleTo(owner, x, z) { const g = this._tv && this._tv.get(this.teamOf(owner)), N = this.map.size; return g ? g[(z | 0) * N + (x | 0)] === 2 : true; }
+  towerArm(b) { return TOWER_ARMS[b && b.arm] || TOWER_ARMS.ok; }
+  cmdTowerArm(id, arm) {
+    const b = this.entities.get(id), A = Object.hasOwn(TOWER_ARMS, arm) ? TOWER_ARMS[arm] : null;
+    if (!b || b.dead || !b.done || !A || (b.type !== 'tower' && b.type !== 'castle') || (b.arm || 'ok') === arm) return false;
+    const p = this.players[b.owner]; if (p.age < A.age || !this.canAfford(b.owner, A.cost)) return false;
+    this._pay(b.owner, A.cost); if (arm === 'ok') delete b.arm; else b.arm = arm; b.cd = 3;
+    this.events.emit('towerArm', { e: b, arm });
+    return true;
+  }
+  cmdStop(ids) { for (const u of this._live(ids)) { if (u.order && u.order.type === 'gather') this._unhunt(u.order); if (u.sheltered) { u.sheltered = 0; delete u.bellTask; } if (u.tg) delete u.tg; u.order = null; u.queue.length = 0; u.path = null; u.pk = null; u.targetId = null; u.state = 'idle'; u.anim = 'idle'; if (u.type === 'villager') u.rest = 1; } return true; }   // (rest: told to stand, see _idleVillager)
   _cloneOrder(o) {
     if (!o || typeof o !== 'object') return null;
     const c = {};
@@ -3256,7 +3289,7 @@ export class Game {
   // the Baksı's drum (UNITS[].drum { r, k }): foes within r move k times as fast; the drummers are listed once per tick
   _drumsNow() { if (this._drumT !== this.time) { this._drumT = this.time; this._drums = this.units.filter(e => !e.dead && !e.aboard && !e.garrisoned && UNITS[e.type] && UNITS[e.type].drum); } return this._drums; }
   _speed(u) { let s = this._baseSpeed(u);
-    const dr = this._drumsNow(); if (dr.length && !u.naval) for (const e of dr) { const D = UNITS[e.type].drum; if (this.isEnemy(e.owner, u.owner) && (e.x - u.x) * (e.x - u.x) + (e.z - u.z) * (e.z - u.z) <= D.r * D.r) { s *= D.k; break; } } if (u.order && u.order.type === 'move' && u.order.vmax > 0 && s > u.order.vmax) s = u.order.vmax; const t = this.map.tiles[(u.z | 0) * this.map.size + (u.x | 0)]; if (t === 3 && !u.naval) s *= 0.6; return s; }
+    const dr = this._drumsNow(); if (dr.length && !u.naval) for (const e of dr) { const D = UNITS[e.type].drum; if (this.isEnemy(e.owner, u.owner) && (e.x - u.x) * (e.x - u.x) + (e.z - u.z) * (e.z - u.z) <= D.r * D.r) { s *= D.k; break; } } if (u.order && u.order.type === 'move' && u.order.vmax > 0 && s > u.order.vmax) s = u.order.vmax; const t = this.map.tiles[(u.z | 0) * this.map.size + (u.x | 0)]; if (t === 3 && !u.naval && !UNITS[u.type].amph) s *= 0.6; if (u.tac || u.trT > this.time) s *= speedK(this, u); return s; }
   _step(u, dt) {
     if (!u.path || u.pi >= u.path.length) return true;
     const land = !this._navMode && !u.naval;
@@ -3362,7 +3395,7 @@ export class Game {
     }
     return false;
   }
-  _next(u) { if (u.order && u.order.type === 'gather') this._unhunt(u.order); u.order = u.queue.shift() || null; if (u.order) { if (u.order.dadm) u.order.dadm = 0; if (u.order.resume && u.order.resume.dadm) u.order.resume.dadm = 0; } /* (a mine order back from the queue asks for its place again) */ u.path = null; u.pk = null; u.rpT = 0; u.targetId = u.order ? (u.order.targetId || null) : null; if (!u.order) { u.state = 'idle'; u.anim = 'idle'; u.scanT = 0; } }   // (scanT 0: a soldier whose foe just fell looks for the next one at once - 2026-11-17 playtest)
+  _next(u) { if (u.type === 'villager') u.jobEnd = u.order && u.order.type !== 'move' ? 1 : 0; if (u.order && u.order.type === 'gather') this._unhunt(u.order); u.order = u.queue.shift() || null; if (u.order) { if (u.order.dadm) u.order.dadm = 0; if (u.order.resume && u.order.resume.dadm) u.order.resume.dadm = 0; } /* (a mine order back from the queue asks for its place again) */ u.path = null; u.pk = null; u.rpT = 0; u.targetId = u.order ? (u.order.targetId || null) : null; if (!u.order) { u.state = 'idle'; u.anim = 'idle'; u.scanT = 0; } }   // (scanT 0: a soldier whose foe just fell looks for the next one at once - 2026-11-17 playtest)
 
   // ---------- combat ----------
   _dmg(atk, bonus, isSiege, target) {
@@ -3377,18 +3410,19 @@ export class Game {
   // quicker (bolt flag, also read by the view); a shot from a unit across a wall goes at least high enough to clear it
   // (_lobOver: steep when the foe hugs the wall). Flight time = base + distance / speed, or LOB_T x sqrt(height) for a
   // high lob, whichever is longer. The damage lands when the flight ends.
-  _fire(src, target, dmg, proj) {
+  _fire(src, target, dmg, proj, heavy) {
     const m = this.map, d = dhypot(target.x - src.x, target.z - src.z), sy = m.heightAt(src.x, src.z) + (src.kind === 'building' ? 2.5 : 1.0);
-    const bolt = proj === 'arrow' && src.kind === 'unit' && (src.type === 'crossbow' || !!(UNITS[src.type] && UNITS[src.type].bolt)), A = bolt ? BOLT_ARC : ARROW_ARC, ty = m.heightAt(target.x, target.z) + 0.7;
+    const bolt = proj === 'arrow' && (!!heavy || (src.kind === 'unit' && (src.type === 'crossbow' || !!(UNITS[src.type] && UNITS[src.type].bolt)))), A = bolt ? BOLT_ARC : ARROW_ARC, ty = m.heightAt(target.x, target.z) + 0.7;
     let arc = proj === 'bullet' ? 0 : proj === 'arrow' ? A[0] + d * A[1] : d * 0.22, dur = Math.max(0.08, d / PSPEED[proj]);
     if (proj === 'arrow') { if (src.kind === 'unit') arc = Math.max(arc, this._lobOver(src.x, src.z, sy, target.x, target.z, ty)); dur = Math.max(A[2] + d / A[3], arc > A[0] + d * A[1] + 0.01 ? LOB_T * Math.sqrt(arc) : 0); }   // (the slow high lob only over a wall)
     const p = { id: this.nextId++, type: proj, x: src.x, y: sy, z: src.z, sx: src.x, sy, sz: src.z, tx: target.x, ty, tz: target.z, t: 0, dur, targetId: target.id, dmg, owner: src.owner, srcId: src.id, arc };
     if (bolt) p.bolt = 1;
-    this.projectiles.push(p);
+    this.projectiles.push(p); return p;
   }
   _applyDamage(target, dmg, killer, proj) {
     if (!target || target.dead || target.garrisoned) return;
     if (this.isPeace() && killer && killer.owner >= 0 && target.owner >= 0 && this.isEnemy(killer.owner, target.owner)) return;
+    if (target.kind === 'unit' && (target.stance || target.tac || target.trT > this.time || target.twT > this.time)) dmg = Math.max(1, Math.round(dmg * takeK(this, target, proj)));   // (stances and tactics)
     target.hp -= dmg; target.hitT = this.time;
     if (target.live && killer && !killer.dead && killer.id && killer.kind === 'unit' && killer.owner >= 0) { target.foe = killer.id; target.foeT = this.time; }   // (predator retaliation, see PRED_FOE_T)
     // view only: the attacker shows through the victim team's fog for a few seconds (read by isEntityVisible, never by the sim)
@@ -3423,7 +3457,7 @@ export class Game {
     if (target.kind === 'unit' && killer && !killer.dead && (!target.order || target.order.auto)) {
       const d = UNITS[target.type];
       if (d.cls === 'civil') { if (!target.order && !target.naval && !target.sheltered) { const tc = this._nearestB(target, b => b.type === 'towncenter'); if (tc && dhypot(tc.x - target.x, tc.z - target.z) > tc.size / 2 + 1) this.cmdMove([target.id], tc.x, tc.z + tc.size / 2 + 1); } }
-      else if (d.atk > 0 && !(target.type === 'ram' && killer.kind !== 'building') && !(killer.naval && !(d.range > 0))) {
+      else if (d.atk > 0 && !(isRam(target.type) && killer.kind !== 'building') && !(killer.naval && !(d.range > 0))) {
         if (!target.order) this._engage(target, killer);
         else if (target.order.auto && killer.kind === 'unit' && this._canEngage(target, killer)) {
           const cur = target.order.targetId != null ? this.entities.get(target.order.targetId) : null;
@@ -3475,19 +3509,19 @@ export class Game {
   // an auto attack that cannot get to its target gives up and marks it out of reach for its side for 12 s, so idle
   // scans and calls for help do not send units at it again and again (a foe behind walls, offshore, across water)
   _giveUp(u) { const o = u.order; if (o && o.auto && o.type === 'attack') { const t = this.entities.get(o.targetId); if (t && !t.dead) t['nh' + u.owner] = this.time + 12; } this._next(u); }
-  _canEngage(u, t) { const d = UNITS[u.type]; return d.cls !== 'civil' && d.atk > 0 && u.type !== 'ram' && !u.naval && !(t.naval && !(d.range > 0)); }
+  _canEngage(u, t) { const d = UNITS[u.type]; return d.cls !== 'civil' && d.atk > 0 && !isRam(u.type) && !u.naval && !(t.naval && !(d.range > 0)); }
   // a plain move by a human player ignores enemies until it arrives (players 2026-11-21: "the soldiers turn to the
   // enemy they see instead of going where I clicked"; attack-move is the order that fights on the way). The AIs'
   // moves keep fighting what is right on their way, and so does an attack-move / patrol (o.am) and the sim's own walk
   // back of a defensive / holding unit after an auto fight (o.ret, see _autoEnd).
-  _movFights(u, o) { return !!o.am || !!o.ret || !!(this.players[u.owner] && this.players[u.owner].isAI); }
+  _movFights(u, o) { return !o.ns && (!!o.am || !!o.ret || !!(this.players[u.owner] && this.players[u.owner].isAI)); }
   // Auto attack that leaves any move order waiting at the front of the queue, so the unit resumes its trip after the fight.
   // The leash reaches past the attacker's own range so long-range shooters can be chased down.
   _engage(u, t, reach) {
     if (u.stance === 'hold' && this._edge(u, t) > (UNITS[u.type].range > 0 ? this._wRange(u) : 1.0)) return;
     if (u.stance === 'defensive' && dhypot(u.x - t.x, u.z - t.z) > Math.max(DEF_LEASH + 3, UNITS[u.type].range > 0 ? this._wRange(u) : 0)) return;
     const o = u.order;
-    if (o && o.type === 'move') { const m = o.grp ? { type: 'move', x: o.x, z: o.z, grp: o.grp } : { type: 'move', x: o.x, z: o.z }; if (o.am) { m.am = 1; if (o.pat) { m.pat = 1; m.px = o.px; m.pz = o.pz; if (o.fl) m.fl = o.fl; if (o.wp) { m.wp = o.wp.map(p => [p[0], p[1]]); m.wi = o.wi | 0; } } } if (o.ret) m.ret = 1; if (o.vmax) m.vmax = o.vmax; if (o.fr != null) m.fr = o.fr; u.queue.unshift(m); }   // (an attack-move / patrol / walk back goes on as one)
+    if (o && o.type === 'move') { const m = o.grp ? { type: 'move', x: o.x, z: o.z, grp: o.grp } : { type: 'move', x: o.x, z: o.z }; if (o.am) { m.am = 1; if (o.pat) { m.pat = 1; m.px = o.px; m.pz = o.pz; if (o.fl) m.fl = o.fl; if (o.wp) { m.wp = o.wp.map(p => [p[0], p[1]]); m.wi = o.wi | 0; } } } if (o.ret) m.ret = 1; if (o.tac) m.tac = o.tac; if (o.vmax) m.vmax = o.vmax; if (o.fr != null) m.fr = o.fr; u.queue.unshift(m); }   // (an attack-move / patrol / walk back goes on as one)
     const tr = (t.kind === 'unit' || t.kind === 'building') ? effectiveRange(t.kind, t.type, this.players[t.owner]) : 0;
     u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z, lr: Math.max(this._uLos(u), tr + 4, reach || 0) }; u.targetId = t.id; u.path = null; u.pk = null;
   }
@@ -3510,7 +3544,8 @@ export class Game {
       if (e.garrisoned) { const sb = this.entities.get(e.garrisoned); if (sb && sb.garrison) { const gi = sb.garrison.indexOf(e.id); if (gi >= 0) sb.garrison.splice(gi, 1); } e.garrisoned = 0; delete e.garrisoned; }
       e.state = 'dead'; e.anim = 'die'; e.deathTime = this.time; e.order = null; e.queue.length = 0; e.path = null;
       if (e.cargo && e.cargo.length) this._navSinkCargo(e, killer);
-      p.pop -= UNITS[e.type].pop; p.stats.unitsLost++; if (kp) kp.stats.kills++;
+      p.pop -= UNITS[e.type].pop; if (!UNITS[e.type].life) { p.stats.unitsLost++; if (kp) kp.stats.kills++; }
+      this._soul(e);
       this.events.emit('death', { e, killer: killer || null });
     } else if (e.kind === 'building') {
       this._block(e, 0); this._bAtSet(e, null); this._bFogVer++;
@@ -3527,6 +3562,70 @@ export class Game {
       else { const k = (e.z | 0) * N + (e.x | 0); this.resAt[k] = 0; this.map.blocked[k] = 0; this._blkMark(e.x | 0, e.z | 0, 1, 1); }
       if (e.type === 'tree') this.events.emit('treeFelled', { e });
       this.entities.delete(e.id); this.events.emit('remove', { e });
+    }
+  }
+  // Erlik Han (UNITS[].raise): a living unit that falls near him rises on his side, at most raise.max at a time. The
+  // risen are made at the end of the tick (_raiseTick) and last UNITS[].life s
+  _soul(e) {
+    const d = UNITS[e.type]; if (e.naval || d.cls === 'siege' || d.life || d.titan) return;
+    let h = null, bd = 1e9;
+    for (const u of this.units) { const r = !u.dead && !u.aboard && !u.garrisoned && u !== e && UNITS[u.type].raise; if (!r) continue; const k = sq(u.x - e.x) + sq(u.z - e.z); if (k <= r.r * r.r && k < bd) { bd = k; h = u; } }
+    if (h) (this._souls || (this._souls = [])).push([h.id, e.x, e.z]);
+  }
+  _raiseTick() {
+    const S = this._souls; this._souls = null;
+    for (const [id, x, z] of S) {
+      const h = this.entities.get(id); if (!h || h.dead) continue;
+      const R = UNITS[h.type].raise; let n = 0; for (const u of this.units) if (!u.dead && u.lordId === id) n++;
+      if (n < R.max) this._riseAt(h, x, z);
+    }
+  }
+  _riseAt(h, x, z) {
+    const R = UNITS[h.type].raise, f = this._freeNear(x, z, h.owner), u = this._addUnit(R.unit, h.owner, f.x, f.z);
+    u.lordId = h.id; u.endT = this.time + UNITS[R.unit].life; u.rot = h.rot;
+    this.events.emit('raise', { e: u, lord: h, x: f.x, z: f.z }); return u;
+  }
+  // once a second for every lord of spirits (UNITS[].lord, Erlik Han; owner 2026-12-23: he keeps away from the fight, sends
+  // his Körmös into it, gives life to them first and then to the army):
+  //   a foe in reach: he calls call.n Körmös out of the ground before him, every call.every s, raise.max at a time
+  //   his Körmös without an order go for whoever threatens him, else for his target; with no foe they come back to his side
+  //   pool hp a second goes to the wounded within r, his Körmös first, then the soldiers, the worst hurt first
+  //   the army within r strikes harder (might)
+  _lordTick() {
+    for (const h of this.units.slice()) {
+      const L = UNITS[h.type].lord; if (!L || h.dead || h.aboard || h.garrisoned) continue;
+      const mine = this.units.filter(u => !u.dead && u.lordId === h.id), o = h.order;
+      let foe = o && o.type === 'attack' ? this.entities.get(o.targetId) : null;
+      if (foe && (foe.dead || foe.garrisoned || foe.aboard || !this._foe(h.owner, foe) || this._edge(h, foe) > L.call.reach)) foe = null;
+      const near = this.isPeace() ? null : this._acquire(h, L.call.reach, true);
+      if (!foe) foe = near;
+      if (foe && mine.length < UNITS[h.type].raise.max && this.time >= (h.callT || 0)) {
+        const a0 = datan2(foe.x - h.x, foe.z - h.z), n = Math.min(L.call.n, UNITS[h.type].raise.max - mine.length);
+        for (let i = 0; i < n; i++) { const a = a0 + (i - (n - 1) / 2) * 0.6; mine.push(this._riseAt(h, h.x + dsin(a) * 3.2, h.z + dcos(a) * 3.2)); }
+        h.callT = this.time + L.call.every - 0.01; h.castT = this.time;
+        this.events.emit('lordCall', { e: h, n });
+      }
+      const guard = near && sq(near.x - h.x) + sq(near.z - h.z) < 36 ? near : null, go = [], back = [];
+      for (const u of mine) {
+        // one the player has sent somewhere stays there instead of coming back to him, but still goes when there is a foe
+        if (u.order && u.order.type !== 'attack' && !u.order.lord && !u.order.ret) u.posted = 1;
+        if (u.order || this.isPeace()) continue;
+        const t = guard || foe; if (t && !t.naval) go.push([u.id, t.id]); else if (!u.posted && sq(u.x - h.x) + sq(u.z - h.z) > 25) back.push(u);
+      }
+      for (const [id, tid] of go) this.cmdAttack([id], tid);
+      back.forEach((u, i) => { const a = i * 2.39996, f = this._freeNear(h.x + dsin(a) * 3, h.z + dcos(a) * 3, u.owner); this.cmdMove([u.id], f.x, f.z); if (u.order) u.order.lord = 1; });
+      const R2 = L.r * L.r, hurt = [];
+      this._near(h.x, h.z, L.r, e => {
+        if (e.kind !== 'unit' || e.dead || e.naval || e.aboard || e.garrisoned || e === h || !this.isAlly(h.owner, e.owner) || sq(e.x - h.x) + sq(e.z - h.z) > R2) return;
+        if (e.owner === h.owner && UNITS[e.type].cls !== 'civil') { e.lmT = this.time + 1.1; e.lmK = L.might; }
+        if (e.hp < e.maxHp && UNITS[e.type].cls !== 'siege') hurt.push(e);
+      });
+      if (!hurt.length) continue;
+      const own = (e) => (e.lordId === h.id ? 0 : 1);
+      hurt.sort((a, b) => own(a) - own(b) || a.hp * b.maxHp - b.hp * a.maxHp || a.id - b.id);
+      let pool = L.pool; const got = [];
+      for (const e of hurt) { if (pool <= 0) break; const k = Math.min(L.each, pool, e.maxHp - e.hp); e.hp += k; pool -= k; got.push(e); }
+      this.events.emit('lordHeal', { e: h, targets: got });   // (view only)
     }
   }
   // a live predator: true while it hunts a unit (the deer wander is skipped then)
@@ -3673,7 +3772,7 @@ export class Game {
     }
     return Math.min(LOB_MAX, need);
   }
-  _wRange(u) { return effectiveRange('unit', u.type, this.players[u.owner]); }
+  _wRange(u) { const r = effectiveRange('unit', u.type, this.players[u.owner]); return r > 0 && u.stance === 'hold' && u.dig >= DIG_S && UNITS[u.type].cls === 'ranged' ? r + 1 : r; }   // (dug in under Mevzi Koru: one tile more)
   _uLos(u) { const d = UNITS[u.type]; return d.cls === 'siege' && d.range > 0 ? Math.max(d.los, this._wRange(u) + 1) : d.los; }
   // a finished wall, gate or tower (other than ign; if owner is given, only enemy ones) on the straight line between two points: shooters stand behind it
   _walled(x0, z0, x1, z1, ign, owner = null) {
@@ -3707,16 +3806,20 @@ export class Game {
       }
     }
     const o = u.order;
+    if (u.endT && this.time >= u.endT) { this._kill(u, null); return; }   // (a risen spirit fades)
+    if (u.stance === 'hold') { if (u.state === 'move') u.dig = 0; else if (!(u.dig >= DIG_S)) u.dig = (u.dig || 0) + dt; } else if (u.dig !== undefined) delete u.dig;
     if (!o) {
       u.state = 'idle'; u.anim = 'idle';
       const d = UNITS[u.type];
-      if (d.cls !== 'civil' && d.atk > 0) { u.scanT -= dt; if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : this._uLos(u), false, u.type === 'ram'); if (t) { u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z }; u.targetId = t.id; } } }
+      if (d.cls !== 'civil' && d.atk > 0) { u.scanT -= dt; if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : this._uLos(u), false, isRam(u.type)); if (t) { u.order = { type: 'attack', targetId: t.id, auto: true, ox: u.x, oz: u.z }; u.targetId = t.id; } } }
       else if (u.type === 'healer') { u.scanT -= dt; if (u.scanT <= 0) { u.scanT = 1; this._healerSeek(u); } }
       return;
     }
     switch (o.type) {
       case 'move': {
         if (u.type === 'healer' && o.follow && this._uHealerHold(u, o, dt)) break;
+        if (o.tac && !u.tg) { this._next(u); break; }   // (a leg of a tactic that is over)
+        if (o.wait && sq(u.x - o.x) + sq(u.z - o.z) < 1.6) { u.state = 'idle'; u.anim = 'idle'; u.path = null; break; }   // (in its place of the trap, waiting)
         u.state = 'move'; u.anim = 'walk';
         if (o.am) {
           // attack-move / patrol: the idle soldier's scan (buildings too, rams and warships as well), fought through
@@ -3724,8 +3827,8 @@ export class Game {
           // A building given up as out of reach (_giveUp) is passed by: _acquire would offer it again at every scan.
           if (o.pat && o.px == null) { o.px = u.x; o.pz = u.z; if (o.wp) { o.wp.unshift([u.x, u.z]); o.wi = 1; } }
           const d = UNITS[u.type]; u.scanT -= dt;
-          if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : this._uLos(u), false, u.type === 'ram'); if (t && !(t.kind === 'building' && this.time < (t['nh' + u.owner] || 0))) { this._engage(u, t); if (u.order !== o) break; } }
-        } else if (!u.naval && UNITS[u.type].atk > 0 && UNITS[u.type].cls !== 'civil' && u.type !== 'ram' && this._movFights(u, o)) {
+          if (u.scanT <= 0) { u.scanT = 0.5; const t = this._acquire(u, u.stance === 'hold' ? (d.range > 0 ? this._wRange(u) : 1.6) : this._uLos(u), false, isRam(u.type)); if (t && !(t.kind === 'building' && this.time < (t['nh' + u.owner] || 0))) { this._engage(u, t); if (u.order !== o) break; } }
+        } else if (!u.naval && UNITS[u.type].atk > 0 && UNITS[u.type].cls !== 'civil' && !isRam(u.type) && this._movFights(u, o)) {
           u.scanT -= dt;
           // (players 2026-11-19: "the scout I pull away keeps turning to attack": on the move a unit only fights what is
           // right on its way - within its reach plus a little - and goes on once that foe is MOVE_LEASH tiles behind)
@@ -3767,6 +3870,7 @@ export class Game {
             }
           }
           if (o.fr != null) u.rot = o.fr;
+          if (o.wait) { o.x = u.x; o.z = u.z; break; }
           this._next(u);
         }
         break;
@@ -3967,7 +4071,7 @@ export class Game {
       // soldier's sight (unitLos), stopping when nothing is in sight; hold-stance units and villagers keep their old behaviour
       if ((!o.auto || o.chain) && !u.queue.length && d.cls !== 'civil' && d.atk > 0 && u.stance !== 'hold' && !this.isPeace()) {
         const sight = unitLos(u.type, this.players[u.owner]);
-        const next = this._acquire(u, sight, false, u.type === 'ram');
+        const next = this._acquire(u, sight, false, isRam(u.type));
         if (next) { u.order = { type: 'attack', targetId: next.id, auto: true, chain: 1, ox: u.x, oz: u.z, lr: sight }; u.targetId = next.id; u.path = null; u.pk = null; u.rpT = 0; return; }
       }
       return this._autoEnd(u, o);
@@ -3976,6 +4080,7 @@ export class Game {
     const leash = o.mv ? MOVE_LEASH : o.auto && u.stance === 'defensive' && !o.chain ? DEF_LEASH : (o.lr || this._uLos(u)) + 5;
     if (o.auto && dhypot(u.x - o.ox, u.z - o.oz) > leash) return this._autoEnd(u, o);
     const range = d.range > 0 ? this._wRange(u) : 1.0;
+    if ((u.tac === 'vurkac' || d.lord) && t.kind === 'unit' && kite(this, u, o, dt)) return;   // (Erlik Han keeps his distance by himself)
     if (o.auto && u.stance === 'hold' && this._edge(u, t) > range + 0.05) return this._autoEnd(u, o);   // (holds its ground)
     // a shooter on an auto attack does not leave its wall: a target out of range on the far side is dropped (checked
     // twice a second; an attack the player ordered still walks round)
@@ -3991,13 +4096,19 @@ export class Game {
       u.state = 'attack'; u.anim = 'attack'; u.rot = datan2(t.x - u.x, t.z - u.z);
       if (u.cd <= 0) {
         u.cd = d.rof; u.attackT = this.time;
-        const atk = (d.atk + (m.atk[d.cls] || 0)) * (1 + (m.atkMul[d.cls] || 0));
+        const atk = (d.atk + (m.atk[d.cls] || 0)) * (1 + (m.atkMul[d.cls] || 0)) * (u.stance || u.tac || u.tbT > this.time ? atkK(this, u) : 1) * (u.lmT > this.time ? 1 + u.lmK : 1);
         const dmg = this._dmg(atk, d.bonus, d.cls === 'siege', t);
         this.events.emit('attack', { attacker: u, target: t, ranged: !!d.proj });
         if (d.proj) {
           const before = this.projectiles.length; this._fire(u, t, dmg, d.proj);
           // a unit with spl (Şahmaran) casts a magic bolt like the healer's: half its damage on enemies around the target
-          if (d.spl) { const pj = this.projectiles[before]; if (pj) { pj.magic = 1; pj.spl = d.spl; } }
+          if (d.spl) { const pj = this.projectiles[before]; if (pj) { if (d.titan) pj.magic = 1; else pj.neft = 1; pj.spl = d.spl; } }
+          // an arrow wagon: one arrow each at the foes nearest to its target
+          if (d.volley) {
+            const near = []; this._near(t.x, t.z, 3.5, e => { if (e !== t && !e.dead && !e.aboard && !e.garrisoned && this.isEnemy(u.owner, e.owner)) { const k = sq(e.x - t.x) + sq(e.z - t.z); if (k <= 12.25 && this._edge(u, e) <= range + 1) near.push([k, e.id, e]); } });
+            near.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+            for (let i = 0; i < near.length && i < d.volley - 1; i++) this._fire(u, near[i][2], this._dmg(atk, d.bonus, true, near[i][2]), d.proj);
+          }
         } else this._applyDamage(t, dmg, u, null);
       }
     }
@@ -4305,12 +4416,20 @@ export class Game {
           const all = this._bTargets(b, d.range, 64, 0), t = all.find(e => UNITS[e.type].titan) || all[0];
           if (t) { b.cd = 2; this.events.emit('attack', { attacker: b, target: t, ranged: true }); this._fire(b, t, this._dmg(UNITS[t.type].titan ? KAZIK_TITAN_ATK : d.atk, {}, false, t), 'arrow'); }
         } else {
-        const ts = this._bTargets(b, effectiveRange('building', b.type, p), castle ? CASTLE_VOLLEY : 1, TOWER_SEA_REACH);
+        // (its weapon, TOWER_ARMS: the classes it prefers first, nobody nearer than A.min)
+        const A = this.towerArm(b), own = A === TOWER_ARMS.ok, nT = castle ? CASTLE_VOLLEY : 1;
+        let ts = this._bTargets(b, effectiveRange('building', b.type, p) + A.range, own ? nT : 64, TOWER_SEA_REACH);
+        if (!own) {
+          if (A.min) ts = ts.filter(t => dhypot(t.x - b.x, t.z - b.z) >= A.min + b.size / 2);
+          if (A.first) ts = ts.filter(t => A.first.includes(UNITS[t.type].cls)).concat(ts.filter(t => !A.first.includes(UNITS[t.type].cls)));
+          ts = ts.slice(0, nT);
+        }
         if (ts.length) {
-          b.cd = 2; const atk = d.atk + p.mods.towerAtk + p.age * (b.type === 'tower' ? TOWER_AGE_ATK : castle ? CASTLE_AGE_ATK : 1);
-          const proj = b.type === 'tower' && p.age >= TOWER_CANNON_AGE ? 'cannonball' : 'arrow';
+          b.cd = A.rof; const atk = (d.atk + p.mods.towerAtk + p.age * (b.type === 'tower' ? TOWER_AGE_ATK : castle ? CASTLE_AGE_ATK : 1)) * A.mul;
+          const proj = !own ? A.proj : b.type === 'tower' && p.age >= TOWER_CANNON_AGE ? 'cannonball' : 'arrow';
           this.events.emit('attack', { attacker: b, target: ts[0], ranged: true });
-          for (const t of ts) this._fire(b, t, this._dmg(atk, SHIP_BONUS, false, t), proj);
+          const bon = A.bonus ? { ...SHIP_BONUS, ...A.bonus } : SHIP_BONUS;
+          for (const t of ts) { const pj = this._fire(b, t, this._dmg(atk, bon, false, t), proj, A.bolt); if (A.spl) { pj.neft = 1; pj.spl = A.spl; } }
         }
         }
       }
@@ -4351,12 +4470,12 @@ export class Game {
       const u = this._addUnit(up, b.owner, f.x, f.z); p.stats.unitsTrained++;
       this.events.emit('trained', { e: u, building: b });
       if (ud.naval && b.rally) {
-        const r = u.type === 'fishboat' ? this._rallyWork(b) : null;
+        const r = isFisher(u.type) ? this._rallyWork(b) : null;
         if (r && r.type === 'fish') this.cmdGather([u.id], r.id);
         else if (this._navPass(b.rally.x | 0, b.rally.z | 0)) { const w = this._navRallySlot(b.rally.x, b.rally.z, u); this.cmdMove([u.id], w.x, w.z); }
         else { const w = this._navNearPass(b.rally.x, b.rally.z, 8); if (w) this.cmdMove([u.id], w.x, w.z); else if (f.rx !== f.x || f.rz !== f.z) this.cmdMove([u.id], f.rx, f.rz); }
       } else if (ud.naval) {
-        if (u.type === 'fishboat') {
+        if (isFisher(u.type)) {
           const s = this._navNearestFreeShoal(u.x, u.z, null, u);
           if (s) this.cmdGather([u.id], s.id);
           else if (f.rx !== f.x || f.rz !== f.z) this.cmdMove([u.id], f.rx, f.rz);
@@ -4367,7 +4486,8 @@ export class Game {
         if (sp) { if (!(r && r.kind === 'resource' && SPEC_JOBS[sp].work[r.type] && this.cmdGather([u.id], r.id))) this._specSeek(u); }   // (a specialist: the flag only when it is its own job)
         else if (r && u.type === 'villager') this.cmdGather([u.id], r.id); else { const sl = this._slotNear(b.rally.x, b.rally.z, u); this.cmdMove([u.id], sl.x, sl.z); }
       } else if (specOf(u.type)) this._specSeek(u);
-      else if (u.type !== 'villager') { const sl = this._slotNear(b.x, b.z + b.size / 2 + 2.2, u); this._setOrder(u, { type: 'move', x: sl.x, z: sl.z }, false); }
+      else if (u.type === 'villager') { if (!p.isAI) { u.jobEnd = 1; u.idleBuildT = 0; } }   // (finds work by itself in IDLE_WORK_S, see _idleVillager)
+      else { const sl = this._slotNear(b.x, b.z + b.size / 2 + 2.2, u); this._setOrder(u, { type: 'move', x: sl.x, z: sl.z }, false); }
     } else if (q.kind === 'tech') {
       b.queue.shift(); p.techs.add(q.id); const i = p.pending.indexOf(q.id); if (i >= 0) p.pending.splice(i, 1);
       p.stats.techs++; this._mods(p); this._rescaleBuildings(p); if (TECHS[q.id].upgrade) this._upgradeLine(p, TECHS[q.id].upgrade); this._rescaleUnits(p);
@@ -4529,8 +4649,9 @@ export class Game {
     }
     const bs = this.buildings; for (let i = bs.length - 1; i >= 0; i--) { const b = bs[i]; if (b && !b.dead) this._updateBuilding(b, dt); }
     // healers: one pulse a second for all of them (see _healTick)
-    this._healT = (this._healT || 0) + dt; if (this._healT >= 1) { this._healT -= 1; this._healTick(); }
+    this._healT = (this._healT || 0) + dt; if (this._healT >= 1) { this._healT -= 1; this._healTick(); this._lordTick(); }
     // projectiles
+    if (this.tacs.length && this.tick % 5 === 0) tickTactics(this);
     const pr = this.projectiles;
     for (let i = pr.length - 1; i >= 0; i--) {
       const p = pr[i]; p.t += dt; const t = this.entities.get(p.targetId);
@@ -4565,6 +4686,7 @@ export class Game {
       if (L > 0.05) { const s = Math.min(L, (this.time < d.fleeT ? 2.2 : 0.6) * dt); d.x += dx / L * s; d.z += dz / L * s; d.rot = datan2(dx, dz); }
     }
     try { this._navTick(dt); } catch (err) { if (!this._navErr) { this._navErr = true; console.error('naval tick', err); } }
+    if (this._souls) this._raiseTick();
     // remove corpses
     let anyDead = false;
     for (let i = 0; i < units.length; i++) { const u = units[i]; if (u.dead && this.time - u.deathTime > 4) { anyDead = true; this.entities.delete(u.id); u._rm = true; this.events.emit('remove', { e: u }); } }
@@ -5016,13 +5138,13 @@ export class Game {
   _navNearestShoal(x, z, not) { let best = null, bd = 1e9; for (const s of this._navShoals()) { if (s === not || s.dead || s.amount < 5) continue; const d = sq(s.x - x) + sq(s.z - z); if (d < bd) { bd = d; best = s; } } return best; }
   _navFishLoad(sid, self) {
     let n = 0;
-    for (const u of this.units) if (u !== self && !u.dead && u.type === 'fishboat' && u.order && u.order.type === 'fish' && u.order.targetId === sid) n++;
+    for (const u of this.units) if (u !== self && !u.dead && isFisher(u.type) && u.order && u.order.type === 'fish' && u.order.targetId === sid) n++;
     return n;
   }
   // boats (any player) fishing at this shoal right now, i.e. in reach and working, not just heading there
   _navFishBusy(sid, self) {
     let n = 0;
-    for (const u of this.units) if (u !== self && !u.dead && u.type === 'fishboat' && u.state === 'gather' && u.order && u.order.type === 'fish' && u.order.targetId === sid) n++;
+    for (const u of this.units) if (u !== self && !u.dead && isFisher(u.type) && u.state === 'gather' && u.order && u.order.type === 'fish' && u.order.targetId === sid) n++;
     return n;
   }
   // nearest free fish shoal (prefers shoals with no boat on them, else least crowded nearest)
@@ -5038,7 +5160,7 @@ export class Game {
     return bestFree || bestAny;
   }
   _navCmdFish(ids, t) {
-    const us = this._live(ids).filter(u => u.type === 'fishboat'); if (!us.length) return false;
+    const us = this._live(ids).filter(u => isFisher(u.type)); if (!us.length) return false;
     for (const u of us) this._setOrder(u, { type: 'fish', targetId: t.id, phase: 'go', acc: 0, tick: 0 });
     return true;
   }
@@ -5083,7 +5205,7 @@ export class Game {
       const us = this._live(ids).filter(u => u.naval && u.owner === b.owner); if (!us.length) return false;
       let park = null;
       for (const u of us) {
-        if (u.type === 'fishboat' && b.done && u.carry && u.carry.amount > 0) {
+        if (isFisher(u.type) && b.done && u.carry && u.carry.amount > 0) {
           const o = u.order;
           if (o && o.type === 'fish') { o.phase = 'ret'; o.dropId = b.id; o.fail = 0; u.path = null; u.pk = null; u.queue.length = 0; u.explore = false; }
           else { const s = this._navNearestShoal(u.x, u.z); this._setOrder(u, { type: 'fish', targetId: s ? s.id : null, phase: 'ret', dropId: b.id, acc: 0, tick: 0 }); }
@@ -5186,9 +5308,10 @@ export class Game {
     if (u.dead || u.order || u.queue.length || u.aboard || u.garrisoned || u.explore) { if (u.idleBuildT) u.idleBuildT = 0; return; }
     const p = this.players[u.owner];
     if (!p || p.isAI) return;
-    u.idleBuildT = (u.idleBuildT || 0) + dt;
-    if (u.idleBuildT < IDLE_BUILD_S) return;
-    u.idleBuildT = 0;
+    const t0 = u.idleBuildT || 0, t1 = u.idleBuildT = t0 + dt;
+    if (t1 >= (u.jobEnd === 1 ? IDLE_WORK_S : IDLE_WAIT_S) && (this.tick + u.id) % 32 === 0) { u.idleBuildT = 0;   // (a hundred idle at once look for work over a second, not in one frame)
+      if (!u.rest && this._autoWork(u)) return; }
+    if (Math.floor(t0 / IDLE_BUILD_S) === Math.floor(t1 / IDLE_BUILD_S)) return;
     let cnt = null, best = null, bs = 1e9;
     for (const b of this.buildings) {
       if (b.dead || b.done || b.owner !== u.owner) continue;
@@ -5198,6 +5321,76 @@ export class Game {
       if (dd < bs) { bs = dd; best = b; }
     }
     if (best) this._setOrder(u, { type: 'build', targetId: best.id, line: best.line || null });
+  }
+  // which resource the player is shortest of: [res, ...], neediest first (cached for the tick; a new worker counts at once)
+  _ecoNeed(owner) {
+    const C = this._ecoC && this._ecoC.tick === this.tick ? this._ecoC : (this._ecoC = { tick: this.tick, n: new Map() });
+    let n = C.n.get(owner);
+    if (!n) {
+      n = { food: 0, wood: 0, stone: 0, gold: 0 };
+      for (const w of this.units) {
+        if (w.dead || w.owner !== owner) continue;
+        let o = w.order; if (o && o.type === 'return' && o.resume) o = o.resume;
+        if (o && o.type === 'fish') n.food++;
+        else if (o && (o.type === 'gather' || o.type === 'return') && n[o.res] != null && isWorker(w.type)) n[o.res]++;
+      }
+      C.n.set(owner, n);
+    }
+    const p = this.players[owner], sh = ECO_SHARE[Math.min(ECO_SHARE.length - 1, p.age | 0)];
+    const next = AGES[(p.age | 0) + 1], score = {};
+    for (const r of RES) {
+      const have = p.res[r] || 0, goal = 300 + 200 * (p.age | 0) + ((next && next.cost && next.cost[r]) || 0) * 0.5;
+      score[r] = sh[r] / (n[r] + 1) * Math.max(0.15, Math.min(1.8, goal / (have + goal * 0.4)));
+    }
+    return { n, order: RES.slice().sort((a, b) => score[b] - score[a] || RES.indexOf(a) - RES.indexOf(b)).filter(r => score[r] > 0) };
+  }
+  // an idle villager goes to the neediest resource it can reach: farms and pastures with a free place, berries, trees and
+  // mines near its nearest drop-offs (then any explored mine). Deterministic: entity / grid order, no random.
+  _autoWork(u) {
+    if (this.cfg.tutorial || this.cfg.noAutoWork) return false;
+    // sent to work moments ago and idle again: that spot cannot be reached (or is full), skip it for a while
+    if (u.awId) { if (this.time - (u.awT || 0) < 25) { (u.awBad || (u.awBad = [])).push(u.awId); if (u.awBad.length >= 3) { u.awBad = null; u.awId = 0; u.idleBuildT = -30; return false; } } u.awId = 0; }   // (three spots in a row out of reach, walled in: rests half a minute instead of walking in place)
+    const bad = u.awBad, need = this._ecoNeed(u.owner), R = 48;
+    const safe = (x, z) => { let ok = true; this._near(x, z, 9, e => { if (ok && !e.dead && this.isEnemy(u.owner, e.owner) && UNITS[e.type].atk > 0 && UNITS[e.type].cls !== 'civil') ok = false; }); return ok; };
+    for (const r of need.order) {
+      let best = null, bd = R;
+      const drops = [];
+      for (const b of this.buildings) {
+        if (b.dead || !b.done || b.owner !== u.owner) continue;
+        if (r === 'food' && (b.type === 'farm' || b.type === 'pasture')) {
+          const d = dhypot(b.x - u.x, b.z - u.z); if (d >= bd || (bad && bad.includes(b.id))) continue;
+          if (this._resWorkers(b.id, u.owner) >= (b.type === 'farm' ? FARM_SLOTS : 6)) continue;
+          bd = d; best = b;
+        }
+        const dr = BUILDINGS[b.type].dropoff; if (dr && dr.includes(r)) { const d = dhypot(b.x - u.x, b.z - u.z); if (d < R + 12) drops.push([d, b]); }
+      }
+      if (!best) {
+        drops.sort((a, b) => a[0] - b[0] || a[1].id - b[1].id);
+        const N = this.map.size, full = new Map(), RR = 16;
+        for (let k = 0; k < drops.length && k < 5 && !best; k++) {
+          const b = drops[k][1], cx = b.x | 0, cz = b.z | 0; let bs = 1e9;
+          for (let z = Math.max(0, cz - RR); z <= Math.min(N - 1, cz + RR); z++) for (let x = Math.max(0, cx - RR); x <= Math.min(N - 1, cx + RR); x++) {
+            const id = this.resAt[z * N + x]; if (!id) continue;
+            const e = this.entities.get(id); if (!e || e.dead || !(e.amount > 0) || e.type === 'fish' || e.type === 'bor' || RES_OF[e.type] !== r) continue;
+            const s = dhypot(e.x - b.x, e.z - b.z) + dhypot(e.x - u.x, e.z - u.z) * 0.15; if (s >= bs) continue;
+            if ((bad && bad.includes(id)) || !this._isExplored(u.owner, e.x, e.z) || this._resFull(e, u.owner, full)) continue;
+            bs = s; best = e;
+          }
+        }
+        if (!best && (r === 'gold' || r === 'stone')) {
+          const M = this._specC && this._specC.tick === this.tick && this._specC.mines ? this._specC.mines : null, list = M || [];
+          if (!M) { for (const e of this.entities.values()) if (e.kind === 'resource' && !e.dead && (e.type === 'gold' || e.type === 'stone')) list.push(e); if (this._specC && this._specC.tick === this.tick) this._specC.mines = list; }
+          bd = R * R;
+          for (const e of list) { const d = sq(e.x - u.x) + sq(e.z - u.z); if (e.type !== r || d >= bd || (bad && bad.includes(e.id)) || !this._isExplored(u.owner, e.x, e.z) || this._resFull(e, u.owner, full)) continue; bd = d; best = e; }
+        }
+      }
+      if (!best || !safe(best.x, best.z)) continue;
+      if (this.cmdGather([u.id], best.id) === false || !u.order) continue;
+      u.awId = best.id; u.awT = this.time; need.n[r]++;
+      return true;
+    }
+    if (bad) delete u.awBad;
+    return false;
   }
   _navPt(u, x, z, dt, reach) { return this._approach(u, { id: 'pt', kind: 'pt', x, z }, dt, reach); }
   _navUpdateUnit(u, dt) {
@@ -5209,7 +5402,7 @@ export class Game {
       else if (o && o.type === 'unload') { if (u.cd > 0) u.cd -= dt; this._navUnloadStep(u, o, dt); }
       else {
         this._updateUnit(u, dt);
-        if (u.type === 'fishboat' && !u.dead && !u.order && !u.queue.length) {
+        if (isFisher(u.type) && !u.dead && !u.order && !u.queue.length) {
           u.idleFishT = (u.idleFishT || 0) + dt;
           if (u.idleFishT >= 1.5) {
             u.idleFishT = 0;
@@ -5224,7 +5417,7 @@ export class Game {
     }
   }
   _navFish(u, o, dt) {
-    const p = this.players[u.owner], cap = FISH_CAP;
+    const p = this.players[u.owner], fk = UNITS[u.type].fish || 1, cap = FISH_CAP * fk;
     if (o.phase === 'ret') {
       if (!u.carry || u.carry.amount <= 0) { u.carry = null; o.phase = 'go'; return; }
       let b = this.entities.get(o.dropId);
@@ -5265,7 +5458,7 @@ export class Game {
     if (!this._approach(u, t, dt, reach)) return; // edge distance: stop within ~1 tile of the shoal centre
     o.fail = 0; o.bad = 0;
     u.state = 'gather'; u.anim = 'fish'; u.rot = datan2(t.x - u.x, t.z - u.z) + 1.57;
-    o.acc += FISH_RATE * (p.mods.gather.fish || 1) * dt * this.eco();
+    o.acc += FISH_RATE * (0.55 + 0.45 * Math.min(1, t.amount / (t.maxAmount * 0.5 || 1))) * (fk > 1 ? fk * 0.85 : 1) * (p.mods.gather.fish || 1) * dt * this.eco();   // (a thinned shoal gives less: spread the boats)
     while (o.acc >= 1 && t.amount >= 1) { o.acc -= 1; t.amount--; if (!u.carry || u.carry.type !== 'food') u.carry = { type: 'food', amount: 0 }; u.carry.amount++; }
     o.tick += dt; if (o.tick >= 1) { o.tick = 0; this.events.emit('gatherTick', { unit: u, res: 'food' }); }
   }
@@ -5378,7 +5571,7 @@ export class Game {
       map: { size: this.map.size, h16: packHeights(this.map.heights), tilesR: rleEncode(this.map.tiles), blockedR: rleEncode(this.map.blocked) },
       quests, ais, hist: this.history || [],
       // sim-side timers / state that is not on an entity (needed for an exact multiplayer continue)
-      sim: { blkV: this._blkV || 0, bRemV: this._bRemV || 0, bRemLog: this._bRemLog && this._bRemLog.length ? this._bRemLog.map(r => [r.v, r.x0, r.z0, r.x1, r.z1]) : null, navBlkV: this._navBlkV || 0, fogT: this._fogT, winT: this._winT, expT: this._expT, bankT: this._bankT, lineId: this._lineId, navT: this._navT, healT: this._healT },
+      sim: { blkV: this._blkV || 0, bRemV: this._bRemV || 0, bRemLog: this._bRemLog && this._bRemLog.length ? this._bRemLog.map(r => [r.v, r.x0, r.z0, r.x1, r.z1]) : null, navBlkV: this._navBlkV || 0, fogT: this._fogT, winT: this._winT, expT: this._expT, bankT: this._bankT, lineId: this._lineId, navT: this._navT, healT: this._healT, tacs: this.tacs && this.tacs.length ? this.tacs : undefined },
       tv: this._tv ? [...this._tv].map(([team, g]) => [team, rleEncode(g)]) : null,
     };
   }
@@ -5471,6 +5664,7 @@ export class Game {
       if (num(sim.fogT) != null) this._fogT = sim.fogT;
       if (num(sim.winT) != null) this._winT = sim.winT;
       this._blkV = num(sim.blkV) || 0; this._bRemV = num(sim.bRemV) || 0; this._bRemLog = Array.isArray(sim.bRemLog) ? sim.bRemLog.map(r => ({ v: r[0] | 0, x0: r[1] | 0, z0: r[2] | 0, x1: r[3] | 0, z1: r[4] | 0 })) : []; this._navBlkV = num(sim.navBlkV) || 0; this._expT = num(sim.expT); this._bankT = num(sim.bankT); this._lineId = num(sim.lineId); this._navT = num(sim.navT); this._healT = num(sim.healT);
+      this.tacs = Array.isArray(sim.tacs) ? sim.tacs.filter(M => M && TACTICS[M.k] && Array.isArray(M.a) && Array.isArray(M.b) && Array.isArray(M.c)) : [];
     }
     if (Array.isArray(s.tv)) {
       this._tv = new Map();

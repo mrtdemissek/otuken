@@ -1,7 +1,7 @@
 // Formation, engage-on-the-move, shooter reveal and spawn spreading: node test/formation-test.mjs
 import { Game } from '../src/sim/game.js';
 const fails = []; const ok = (c, m) => { if (!c) fails.push(m); else console.log('ok  ', m); };
-const mk = () => { const g = new Game({ mapSize: 256, enemies: 1, difficulty: 'easy', startRes: 'normal', startAge: 0, sandbox: false, seed: 11 }); g.ais.length = 0; return g; };
+const mk = () => { const g = new Game({ noAutoWork: true, mapSize: 256, enemies: 1, difficulty: 'easy', startRes: 'normal', startAge: 0, sandbox: false, seed: 11 }); g.ais.length = 0; return g; };
 const step = (g, s) => { for (let i = 0; i < s * 30; i++) g.update(1 / 30); };
 // open field east of player 0's start on seed 11 (the start itself is ringed by forest)
 const tc = () => ({ x: 82, z: 58 });

@@ -4,6 +4,7 @@
 // animated parts go to c.live (left unbaked, attached to the root as userData.live).
 import * as THREE from 'three';
 import { loadSea, hasSea, addSeaModel, seaHeight } from './glb-models.js';
+import { buildBastarda, buildEjder } from './ships.js';
 
 const PI = Math.PI;
 const G = {
@@ -326,78 +327,48 @@ function sailor(p, color, x, y, z, s) {
 // generated ship models: [length (= the procedural pd), share of the model's height under the water, selection ring]
 // (owner 2026-11-25: ships and docks 3x bigger) view-only size factor of the generated ship and dock models
 export const SEA_K = 3;
-const SHIP_GLB = { fishboat: [1.2, .03, [.8, 1.5]], transport: [2.0, .12, [1.4, 2.4]], galley: [2.3, .1, [1.3, 2.6]], galleon: [2.8, .1, [1.6, 3.1]], ironclad: [3.1, .1, [1.7, 3.4]] };
-export const SEA_UNITS = { fishboat: 1, transport: 1, galley: 1, galleon: 1, ironclad: 1 };
-// (2026-12-13) the Ejder Gemisi's dragon head at the prow: a red neck rising forward, a gold-horned head, open jaws
-// (2026-12-20: three bright red boxes beside the dock's carved timber) a carved head now: a six-sided neck curving up out of
-// the bow, a brow, a snout narrowing to the nose over an open jaw, swept horns and a crest, in painted wood. Same place and size
-const DRAGON = mat(0x86462f, .85), DRAGON_D = mat(0x4b2d21, .9), HORN = mat(0xb08a4a, .75, .1);
-// a six-sided body along a path in the y-z plane; each ring is [y, z, half width, half height]; flat faces
-function loftGeo(rings) {
-  const P = [], N = 6, ring = rings.map(([y, z, w, h], i) => {
-    const a = rings[Math.max(0, i - 1)], b = rings[Math.min(rings.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ny = (b[1] - a[1]) / l, nz = -(b[0] - a[0]) / l;
-    return Array.from({ length: N }, (_, j) => { const t = (j + .5) / N * PI * 2, c = Math.cos(t) * w, s = Math.sin(t) * h; return [c, y + ny * s, z + nz * s]; });
-  });
-  const tri = (a, b, c) => P.push(...a, ...b, ...c);
-  for (let i = 0; i + 1 < ring.length; i++) for (let j = 0; j < N; j++) { const a = ring[i][j], b = ring[i][(j + 1) % N], c = ring[i + 1][(j + 1) % N], e = ring[i + 1][j]; tri(a, b, c); tri(a, c, e); }
-  const cap = (r, f) => { for (let j = 1; j + 1 < N; j++) f ? tri(r[0], r[j], r[j + 1]) : tri(r[0], r[j + 1], r[j]); };
-  cap(ring[0], false); cap(ring[ring.length - 1], true);
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.computeVertexNormals(); return g;
-}
-const DR_NECK = loftGeo([[-.12, -.1, .085, .11], [.1, -.02, .075, .1], [.28, .03, .065, .085], [.41, .05, .075, .085]]);
-const DR_HEAD = loftGeo([[.43, -.03, .06, .06], [.46, .06, .098, .085], [.445, .16, .085, .066], [.425, .27, .058, .046], [.43, .34, .05, .042], [.42, .37, .026, .022]]);
-const DR_JAW = loftGeo([[.39, .05, .07, .035], [.35, .16, .055, .025], [.315, .29, .036, .018]]);
-function dragonProw(hull, z, y, k) {
-  const d = piv(hull, 0, y, z); d.scale.setScalar(k);
-  mk(DR_NECK, d, DRAGON, 1, 1, 1, 0, 0, 0); mk(DR_HEAD, d, DRAGON, 1, 1, 1, 0, 0, 0); mk(DR_JAW, d, DRAGON_D, 1, 1, 1, 0, 0, 0);
-  for (const s of [-1, 1]) {
-    sp(d, HORN, .018, s * .078, .495, .13);
-    cn(d, HORN, .024, .2, s * .055, .52, .02).rotation.x = -1.1;
-  }
-  for (const [yy, zz, h] of [[.5, -.04, .12], [.38, -.06, .12], [.24, -.08, .11], [.1, -.13, .1]]) cn(d, DRAGON_D, .028, h, 0, yy, zz).rotation.x = -1.0;   // the crest down its neck
-  return d;
-}
+const SHIP_GLB = { fishboat: [1.2, .03, [.8, 1.5]], transport: [2.0, .12, [1.4, 2.4]], galley: [2.3, .1, [1.3, 2.6]], galleon: [2.8, .1, [1.6, 3.1]], ironclad: [3.1, .1, [1.7, 3.4]], mavna: [1.75, .03, [1.1, 2.1]], neftkayigi: [1.7, .1, [1.0, 2.0]] };
+export const SEA_UNITS = { mavna: 1, neftkayigi: 1, fishboat: 1, transport: 1, galley: 1, galleon: 1, ironclad: 1 };
+const HORN = mat(0xb08a4a, .75, .1);
 // (owner 2026-12-18 "iskeledeki gemilerin görünümü ... hepsi birbirine benziyor") each ship has its own silhouette and colours,
 // so it is known from far away: hull width / height, wood tone and sail (SHIP_LOOK) and the gear on it (dressShip):
 //   Balıkçı: small, pale wood, cream sail, fish baskets    Nakliye: wide and low, two white felt yurts on deck
-//   Kadırga: narrow, the player's sail, a row of shields   Baştarda: tall dark hull, striped cream sails, stern castle, mancınık
-//   Ejder: black hull, red sails, gold shields, a dragon's head and tail. The player's colour is on every one of them.
+//   Kadırga: narrow, the player's sail, a row of shields. The player's colour is on every one of them.
+// (2026-12-23: the Baştarda and the Ejder Gemisi are drawn whole in ships.js, their own hulls: OWN_HULL)
 // (2026-12-20: the sails and the gear in the dock's earth tones, see TON in entities.js; the hulls keep their shapes)
 const SHIP_LOOK = {
   fishboat: { id: 'fb', sail: 0xd2bd8c, wood: [1.12, 1.06, .92] },
+  mavna: { id: 'mv', sail: null, wood: [.82, .74, .62], wide: 1.42, tall: 1.05 },   // (2026-12-23) broad, dark, a net frame over the stern
+  neftkayigi: { id: 'nk', sail: null, wood: [.62, .4, .32], wide: .95, tall: .9 },     // low and red-brown, a bronze fire mouth at the prow
   transport: { id: 'tp', sail: 0xcdb98e, wood: [1.15, 1.02, .8], wide: 1.32, tall: .88 },
   galley: { id: 'gy', sail: null, wood: [1, .92, .85], wide: .86 },
-  galleon: { id: 'gn', sail: 0xcdb98e, wood: [.7, .6, .52], wide: 1.12, tall: 1.12 },
-  ironclad: { id: 'ej', sail: 0x8b4a34, wood: [.5, .43, .38], wide: 1.04, tall: 1.06 },
 };
+const FIRE = mat(0xff9a3a, .5, 0, 0xff5a10);
+const fishes = (t) => t === 'fishboat' || t === 'mavna';
 const RED_SAIL = mat(0x8b4a34, .9), BRONZE = mat(0xb08a4a, .7, .15), FELT = mat(0xc6a979, 1), DARKW = mat(0x46342a, .9), STRAW = mat(0xc49f5c, 1);
 function dressShip(type, hull, color, L) {
   const k = L / 6.9, v = SHIP_LOOK[type], R = .55 * k * (v.tall || 1), W = 1.1 * k * (v.wide || 1), cloth = mat(color, .85);
-  const shields = (m, n, r = .17) => { for (let i = 0; i < n; i++) for (const sd of [-1, 1]) { const z = -L * .3 + i * (L * .6 / (n - 1)); const sh = cy(hull, m, r * k, .05 * k, sd * W, R - .1 * k, z); sh.rotation.z = PI / 2; } };
-  // a square sail with the player's colour in a broad band, on its own mast, a pennant on top
-  const mast = (z, h, sail, band = cloth, w = 1.5) => {
-    cy(hull, M.dwood, .06 * k, h, 0, R * .5, z); bx(hull, sail, w * k, h * .5, .05 * k, 0, R + h * .28, z); bx(hull, band, w * 1.01 * k, h * .14, .06 * k, 0, R + h * .46, z);
-    bx(hull, M.dwood, (w + .15) * k, .07 * k, .07 * k, 0, R + h * .78, z); bx(hull, cloth, .03 * k, .16 * k, .55 * k, 0, R * .5 + h, z - .28 * k);
-  };
+  // (2026-12-23: the shields hung in the air beside the narrow hull) the galley hull's half width along its length
+  const SW = [[-.4, .085], [-.33, .102], [-.2, .118], [.15, .118], [.25, .108], [.35, .08], [.45, .035]], side = (z) => { const q = z / L; let i = 1; while (i < SW.length - 1 && SW[i][0] < q) i++; const a = SW[i - 1], b = SW[i], f = Math.max(0, Math.min(1, (q - a[0]) / (b[0] - a[0]))); return (a[1] + (b[1] - a[1]) * f) * L * (v.wide || 1) + .02 * k; };
+  const shields = (m, n, r = .17) => { for (let i = 0; i < n; i++) for (const sd of [-1, 1]) { const z = -L * .3 + i * (L * .6 / (n - 1)); const sh = cy(hull, m, r * k, .05 * k, sd * side(z), .05 * L * (v.tall || 1), z); sh.rotation.z = PI / 2; } };
   if (type === 'fishboat') {
     for (const [x, z] of [[-.3, -.3], [.3, -.36], [0, -.42]]) { const b = cy(hull, STRAW, .2 * k, .28 * k, x * k, R * .45, z * L); sp(hull, M.fish, .16 * k, b.position.x, R * .45 + .28 * k, b.position.z); }   // fish baskets at the stern
     bx(hull, cloth, .04 * k, .3 * k, .6 * k, 0, R + 2.3 * k, -.1 * L);
+  } else if (type === 'mavna') {   // (measures in shares of the length: the rim of this hull is at .2, its half width .28)
+    for (const [x, z, y] of [[-.15, .14, .1], [.15, .14, .1], [0, .17, .1], [-.13, .26, .11], [.13, .26, .11], [0, .3, .12], [0, .23, .19]]) { cy(hull, STRAW, .062 * L, .085 * L, x * L, y * L, z * L); const f = sp(hull, M.fish, .055 * L, x * L, (y + .085) * L, z * L); f.scale.y *= .6; }   // heaped baskets of fish
+    for (const sd of [-1, 1]) { bx(hull, M.dwood, .028 * L, .44 * L, .028 * L, sd * .17 * L, .12 * L, -.3 * L).rotation.x = -.3; }
+    bx(hull, M.dwood, .44 * L, .03 * L, .03 * L, 0, .53 * L, -.43 * L); bx(hull, cloth, .45 * L, .034 * L, .034 * L, 0, .565 * L, -.43 * L);   // the beam the great net hangs from
+    for (let i = 0; i < 7; i++) bx(hull, STRAW, .01 * L, .33 * L, .01 * L, (i - 3) * .056 * L, .2 * L, -.44 * L); for (let i = 0; i < 5; i++) bx(hull, STRAW, .35 * L, .01 * L, .01 * L, 0, (.21 + i * .07) * L, -.44 * L); for (const x of [-.16, -.08, 0, .08, .16]) sp(hull, STRAW, .026 * L, x * L, .2 * L, -.44 * L);
+  } else if (type === 'neftkayigi') {
+    shields(cloth, 5, .2);
+    const br = cy(hull, BRONZE, .34 * k, .95 * k, 0, R * .55, L * .1 - .45 * k); br.rotation.x = PI / 2; br.position.y = R * .55 + .3 * k; for (const z of [-.2, .22]) { const q = cy(hull, DARKW, .36 * k, .09 * k, 0, R * .55 + .3 * k, L * .1 + z * k); q.rotation.x = PI / 2; }   // the kettle
+    const nk = piv(hull, 0, R * .55 + .3 * k, L * .16); nk.rotation.x = -.18; const pipe = cy(nk, BRONZE, .11 * k, L * .3, 0, 0, 0); pipe.rotation.x = PI / 2; const mo = cn(nk, BRONZE, .24 * k, .5 * k, 0, 0, L * .3 + .4 * k); mo.rotation.x = -PI / 2;   // the pipe and its mouth
+    sp(nk, FIRE, .16 * k, 0, 0, L * .3 + .42 * k); const fl = cn(nk, FIRE, .13 * k, .5 * k, 0, 0, L * .3 + .45 * k); fl.rotation.x = PI / 2;
+    for (const sd of [-1, 1]) cn(nk, HORN, .05 * k, .4 * k, sd * .16 * k, .14 * k, L * .3).rotation.x = -.9;
+    cy(hull, M.dwood, .05 * k, 1.9 * k, 0, R * .4, -L * .3); bx(hull, cloth, .04 * k, .5 * k, .95 * k, 0, R * .4 + 1.35 * k, -L * .3 - .5 * k);   // no sail near the fire: a banner at the stern
   } else if (type === 'galley') {
     shields(cloth, 7, .21);
     const ram = cn(hull, BRONZE, .16 * k, 1.1 * k, 0, .05 * k, L * .47); ram.rotation.x = PI / 2;   // a bronze ram at the bow
-  } else if (type === 'galleon') {
-    shields(cloth, 8);
-    bx(hull, DARKW, 2 * W * .7, .8 * k, L * .18, 0, R * .6, -L * .36);   // a high stern castle with a tent roof in the player's colour
-    bx(hull, BRONZE, 2 * W * .74, .07 * k, L * .19, 0, R * .6 + .8 * k, -L * .36);
-    for (const sd of [-1, 1]) { const r = bx(hull, cloth, W * .92, .07 * k, L * .2, sd * W * .37, R * .6 + 1.02 * k, -L * .36); r.rotation.z = -sd * .5; }
-    mast(L * .3, 2.7 * k, M.canvas, cloth, 1.7);
-    for (const x of [-.36 * k, .36 * k]) { bx(hull, M.lwood, .09 * k, .95 * k, .09 * k, x, R * .6, L * .06 + .28 * k).rotation.x = -.3; bx(hull, M.lwood, .09 * k, .95 * k, .09 * k, x, R * .6, L * .06 - .28 * k).rotation.x = .3; }   // the deck mancınık
-    const arm = bx(hull, M.lwood, .1 * k, .1 * k, 1.7 * k, 0, R * .6 + .9 * k, L * .06 - .35 * k); arm.rotation.x = -.45; sp(hull, M.stone, .17 * k, 0, R * .6 + 1.35 * k, L * .06 - 1.05 * k);
-  } else if (type === 'ironclad') {
-    shields(BRONZE, 9, .2); for (const sd of [-1, 1]) bx(hull, cloth, .07 * k, .16 * k, L * .56, sd * W * .98, R * .2, 0);   // the player's colour along both sides
-    mast(L * .27, 2.7 * k, RED_SAIL, BRONZE); mast(-L * .27, 2.3 * k, RED_SAIL, BRONZE);
-    const tail = piv(hull, 0, R * .8, -L * .47); for (let i = 0; i < 6; i++) { const c = cn(tail, DRAGON, (.24 - i * .03) * k, .5 * k, 0, i * .3 * k, -Math.sin(i * .5) * .5 * k); c.rotation.x = -.7 + i * .25; }   // the dragon's tail
-    for (let i = 0; i < 6; i++) cn(hull, BRONZE, .1 * k, .34 * k, 0, R * .95, -L * .18 + i * L * .07);   // its back spines
   } else if (type === 'transport') {
     for (const z of [-L * .24, L * .2]) {   // two felt yurts for the men
       cy(hull, FELT, W * .66, .42 * k, 0, R * .45, z); const d = sp(hull, FELT, W * .66, 0, R * .45 + .42 * k, z); d.scale.y *= .62; cy(hull, cloth, W * .69, .12 * k, 0, R * .45 + .3 * k, z); cy(hull, BRONZE, W * .16, .07 * k, 0, R * .45 + .42 * k + W * .4, z);
@@ -411,7 +382,7 @@ const GEAR = new Map();
 function addGear(hull, type, color, L, mh) {
   const key = type + '|' + color; let list = GEAR.get(key);
   if (!list) {
-    const g = new THREE.Group(); dressShip(type, g, color, L); if (type === 'ironclad') dragonProw(g, L * .44, mh * .26, L / 1.9);
+    const g = new THREE.Group(); dressShip(type, g, color, L);
     g.updateMatrixWorld(true); const by = new Map(); list = [];
     g.traverse((o) => { if (!o.isMesh) return; const q = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrixWorld); if (!by.has(o.material)) by.set(o.material, []); by.get(o.material).push(q); });
     for (const [m, qs] of by) {
@@ -426,8 +397,9 @@ function addGear(hull, type, color, L, mh) {
   for (const [geo, m] of list) { const o = new THREE.Mesh(geo, m); o.castShadow = true; o.receiveShadow = true; o.userData.glb = true; hull.add(o); }
 }
 // the model file a ship type is drawn with, and whether it is here (entities.js: a ship built before that is rebuilt then)
-const shipFile = (type) => type === 'galleon' || type === 'ironclad' ? 'galley' : type;
-export const shipModelReady = (type) => hasSea(shipFile(type));
+const OWN_HULL = { galleon: buildBastarda, ironclad: buildEjder };
+const shipFile = (type) => type === 'mavna' ? 'fishboat' : type === 'neftkayigi' ? 'galley' : type;
+export const shipModelReady = (type) => !OWN_HULL[type] && hasSea(shipFile(type));
 // builds into `inner` (already in root); returns dims pre-USCALE (entities.js multiplies by USCALE)
 export function makeSeaUnit(type, color, A, root, inner, P) {
   const US = 1.25, cloth = mat(color, .85);
@@ -440,14 +412,18 @@ export function makeSeaUnit(type, color, A, root, inner, P) {
   const gt = shipFile(type);
   try { loadSea(); } catch (err) { /* procedural ships */ }
   const G0 = SHIP_GLB[type], GL = G0 && [G0[0] * SEA_K, G0[1], [G0[2][0] * SEA_K, G0[2][1] * SEA_K]];
-  if (GL && hasSea(gt)) {
+  if (OWN_HULL[type]) {
+    const q = OWN_HULL[type](hull, { mat, piv }, color, GL[0] * (type === 'ironclad' ? .88 : .95));   // (the neck, tail and spur reach past the hull)
+    P.row = q.oars; h = GL[0] * (type === 'ironclad' ? .419 : .4427); pw = GL[0] * .4; pd = GL[0];   // (no P.glb: entities.js bakes it like a unit, hull and the two banks of oars)
+    P.ringE = GL[2];
+  } else if (GL && hasSea(gt)) {
     // generated model (glb-models.js): the hull only; wake, cannon flashes and funnel smoke as the procedural ship
     const V = SHIP_LOOK[type] || null, m = addSeaModel(hull, gt, color, GL[0], 0, 0, V);
     const mh = seaHeight(gt) * GL[0] * ((V && V.tall) || 1);
     m.position.y = -mh * GL[1];   // (the keel under the waterline)
     P.glb = true;
-    if (type === 'fishboat') {
-      const k = SEA_K * .65;
+    if (fishes(type)) {
+      const k = SEA_K * (type === 'mavna' ? .95 : .65);
       P.net = piv(hull, GL[0] * .24, mh * .36, .15 * k);
       P.netGlb = true; P.net.visible = false;
       bx(P.net, M.dwood, .05 * k, .05 * k, .9 * k, 0, 0, .4 * k);
@@ -456,7 +432,8 @@ export function makeSeaUnit(type, color, A, root, inner, P) {
     addGear(hull, type, color, GL[0], mh);
     if (type === 'transport') { P.figs = []; P.nfig = 0; for (let i = 0; i < 10; i++) { const f = sailor(hull, color, (i & 1 ? .2 : -.2), mh * (1 - GL[1]) * .35, -.6 + (i >> 1) * .3, .9); f.visible = false; P.figs.push(f); } }
     h = Math.max(.8, mh * (1 - GL[1])); pw = GL[0] * .4; pd = GL[0]; P.ringE = GL[2];
-  } else if (type === 'fishboat') {
+  } else if (fishes(type)) {
+    if (type === 'mavna') hull.scale.setScalar(1.45);
     if (A === 0) { const b = cyzC(hull, M.log, .16, 1.1, 0, .05, 0); b.scale.x = 1.3; bx(hull, M.dwood, .22, .04, .9, 0, .14, 0); }
     else { bx(hull, hw, .38, .18, 1.0, 0, -.06, 0); bx(hull, M.dwood, .42, .04, 1.02, 0, .12, 0); const bw = bx(hull, hw, .26, .16, .26, 0, -.05, .56); bw.rotation.y = PI / 4; }
     P.fisher = sailor(hull, color, 0, .2, -.15, 1);
@@ -473,9 +450,8 @@ export function makeSeaUnit(type, color, A, root, inner, P) {
     if (false) { P.funnel = piv(hull, 0, .2, -.75); cy(P.funnel, M.black, .1, .6, 0, 0, 0); bx(P.funnel, cloth, .21, .06, .21, 0, .45, 0); P.funTop = .65; }
     else { cy(hull, M.dwood, .035, 1.6, 0, .2, .2); bx(hull, A >= 2 ? M.canvas : cloth, .9, .7, .03, 0, .8, .22); bx(hull, cloth, .92, .12, .035, 0, 1.38, .22); }
     h = 1.6; pw = .9; pd = 2.0; P.ringE = [1.4, 2.4];
-  } else if (type === 'galley' || type === 'galleon' || type === 'ironclad') {
-    const big = type === 'galley' ? 1 : type === 'galleon' ? 1.2 : 1.35; hull.scale.setScalar(big);
-    if (type === 'ironclad') dragonProw(hull, 1.05, .35, 1);
+  } else if (type === 'galley' || type === 'neftkayigi') {
+    const big = type === 'neftkayigi' ? .75 : 1; hull.scale.setScalar(big);
     bx(hull, hw, .55, .28, 2.0, 0, -.1, 0); bx(hull, M.dwood, .6, .05, 2.02, 0, .18, 0);
     const ram = cn(hull, M.iron.color ? mat(0xb8873a, .4, .8) : M.iron, .08, .5, 0, -.02, 1.05); ram.rotation.x = PI / 2; ram.position.set(0, -.02, 1.0);
     bx(hull, cloth, .57, .06, 1.9, 0, .08, 0);
@@ -492,7 +468,7 @@ export function makeSeaUnit(type, color, A, root, inner, P) {
   const wake = P.wake = piv(root, 0, .02, 0); wake.visible = false;
   P.wakeR = [];
   for (let i = 0; i < 3; i++) { const r = mk(G.ring, wake, FOAM, 1, 1, 1, 0, 0, -pd * .45); r.castShadow = false; r.receiveShadow = false; P.wakeR.push(r); }
-  if (type === 'fishboat') {
+  if (fishes(type)) {
     const fr = P.fishRing = piv(root, 0, .03, 0); fr.visible = false;
     P.fishR = [];
     for (let i = 0; i < 2; i++) { const r = mk(G.ring, fr, FOAM, 1, 1, 1, pw * .55, 0, pd * .18); r.castShadow = false; r.receiveShadow = false; P.fishR.push(r); }
@@ -519,7 +495,7 @@ export function seaAnimUnit(view, v, e, dt, t, gt, y) {
     if (P.net && P.netGlb) P.net.visible = false;
     return y;
   }
-  const fishing = P.ship === 'fishboat' && (e.anim === 'fish' || e.state === 'gather');
+  const fishing = fishes(P.ship) && (e.anim === 'fish' || e.state === 'gather');
   // (owner 2026-12-11: "gemi gibi hissettirmiyor") view-only water feel, nothing in the sim: each hull rides its own
   // swell (phase from the id), heels out of a turn, lifts its bow when speeding up and settles when slowing down
   const ph = P.ph == null ? (P.ph = ((e.id || 0) * 2.39996) % 6.283) : P.ph, kk = Math.min(1, dt * 3);
@@ -545,6 +521,10 @@ export function seaAnimUnit(view, v, e, dt, t, gt, y) {
     }
   }
   if (P.oars) { const a = moving || e.anim === 'attack' ? Math.sin(t * 4) : 0; for (const o of P.oars) { o.rotation.y = a * .45 * o.userData.sd; o.rotation.z = (Math.cos(t * 4) * .15 - .1) * o.userData.sd * (moving ? 1 : 0); } }
+  if (P.row) {   // the great ships row: both banks swing forward raised and pull back in the water; at rest the oars trail
+    P.rw = (P.rw || 0) + ((moving ? 1 : 0) - (P.rw || 0)) * kk; const a = t * 3.1 + ph;
+    for (const o of P.row) { if (o.userData.z0 == null) o.userData.z0 = o.position.z; o.position.z = o.userData.z0 + Math.sin(a) * .2 * P.rw; o.rotation.z = (Math.cos(a) * .16 * P.rw - .02) * o.userData.sd; }
+  }
   if (P.flags) for (let i = 0; i < P.flags.length; i++) P.flags[i].rotation.y = Math.sin(t * 3 + i) * .25;
   if (P.net) {
     if (P.netGlb) P.net.visible = fishing && v.vis !== false;

@@ -53,7 +53,7 @@ const DEFS = [
   { id: 'dock1', title: tr('Limana Açılış'), desc: tr('Kıyıya bir iskele kur.'), reward: { wood: 150, food: 100 }, needsShore: true,
     check: (g) => cntB(g, 'dock') >= 1, prog: (g) => frac(cntB(g, 'dock'), 1) },
   { id: 'fish3', title: tr('Balık Bereketi'), desc: tr('3 balıkçı teknesiyle balık tut.'), reward: { food: 200 }, needsShore: true,
-    check: (g) => cntU(g, u => u.type === 'fishboat') >= 3, prog: (g) => frac(cntU(g, u => u.type === 'fishboat'), 3) },
+    check: (g) => cntU(g, u => (UNITS[u.type] || {}).fish) >= 3, prog: (g) => frac(cntU(g, u => (UNITS[u.type] || {}).fish), 3) },
   { id: 'repel', title: tr('Surları Koru'), desc: tr('İlk düşman saldırısını püskürt.'), reward: { food: 200, wood: 200, gold: 100 }, needsEnemy: true,
     check: (g, s) => s.attacked && g.time - s.lastAttack > 35 && cntB(g, 'towncenter') >= 1,
     prog: (g, s) => (s.attacked ? tr('Saldırı sürüyor') : tr('Saldırı bekleniyor')) },
