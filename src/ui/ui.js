@@ -127,7 +127,7 @@ const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls)
 const safe = (fn, def) => { try { return fn(); } catch (err) { return def; } };
 const SEL_TILES = 200;   // tiles shown of a multi-selection
 // the inside of a command card button
-const cmdHtml = (s) => `<span>${s.icon}</span><span class="hk">${s.hotkey}</span>${s.lbl ? `<span class="lbl">${s.lbl}</span>` : ''}`;
+const cmdHtml = (s) => `<span${s.lbl ? ' class="up"' : ''}>${s.icon}</span><span class="hk">${s.hotkey}</span>${s.lbl ? `<span class="lbl">${s.lbl}</span>` : ''}`;
 const fmtTime = (s) => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s / 60); return (m < 10 ? '0' : '') + m + ':' + String(s % 60).padStart(2, '0'); };
 const hex = (c) => '#' + (c >>> 0).toString(16).padStart(6, '0');
 const PLAYER_HEX = PLAYER_COLORS.map(hex);

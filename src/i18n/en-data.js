@@ -446,7 +446,7 @@ export default {
   'Tüm Alplar Bostancı olur (can 140, saldırı 15, zırh 4)': 'All Alps become Bostancı Guards (HP 140, attack 15, armour 4)',
   'Okçular': 'Archers',
   'Dengeli: düzenli aralıklarla ok atar.': 'Balanced: shoots arrows at a steady pace.',
-  'Zenberek': 'Zenberek Bolt',
+  'Zenberek': 'Zenberek',
   'Ağır demir oklar: süvariye, kuşatma silahlarına ve titanlara karşı güçlü, ama yavaş atar.': 'Heavy iron bolts: strong against cavalry, siege engines and titans, but slow to shoot.',
   'Neft Kazanı': 'Naphtha Cauldron',
   'Neft': 'Naphtha',

@@ -145,10 +145,15 @@ html.h4-low .h4-units { max-height: calc(17 * var(--r)); }
 #ui .h4-card .cmd::before { content: ""; position: absolute; inset: 0; border: 0; background: var(--h4-cmd-hot) center / 100% 100% no-repeat; opacity: 0; transition: opacity .16s; } #ui .h4-card .cmd::after { content: none; }
 #ui .h4-card .cmd:hover::before, #ui .h4-card .cmd:focus-visible::before, #ui .h4-card .cmd.active::before { opacity: 1; }
 #ui .h4-card .cmd:hover { transform: translateY(calc(-.3 * var(--r))); } #ui .h4-card .cmd:active { transform: scale(.95); }
-#ui .h4-card .cmd > span:first-child { position: relative; width: 70%; height: 70%; display: grid; grid-template: 100% / 100%; place-items: center; } #ui .h4-card .cmd > span:first-child > .gi { width: 80%; height: 80%; color: inherit; fill: currentColor; margin: 0; } #ui .h4-card .cmd > span:first-child > .gi-img { width: 100%; height: 100%; object-fit: contain; }
+#ui .h4-card .cmd > span:first-child { position: relative; width: 70%; height: 70%; display: grid; grid-template: 100% / 100%; place-items: center; } #ui .h4-card .cmd > span:first-child > .gi { transform: none; /* (the old card's few pixels to the side) */ width: 80%; height: 80%; color: inherit; fill: currentColor; margin: 0; } #ui .h4-card .cmd > span:first-child > .gi-img { width: 100%; height: 100%; object-fit: contain; }
 #ui .h4-card .cmd.active { color: #fff4d6; border: 0 !important; background: var(--h4-cmd) center / 100% 100% no-repeat !important; }
 #ui .h4-card .cmd .hk { position: absolute; z-index: 1; left: 50%; right: auto; top: auto; bottom: calc(-.6 * var(--r)); transform: translateX(-50%); box-sizing: border-box; min-width: calc(2.2 * var(--r)); padding: calc(.3 * var(--r)) calc(.4 * var(--r)); font: 800 calc(1.3 * var(--r))/1 var(--text); color: #bfe0ff; opacity: 1; background: #0d1526; border: 1px solid #8a6430; text-align: center; }
-#ui .h4-card .cmd .lbl { position: absolute; left: -4%; right: -4%; top: auto; bottom: 13%; font: 800 calc(1.05 * var(--r))/1.1 var(--text); color: #fff; text-align: center; text-shadow: 0 1px 2px #000, 0 0 3px #000; overflow: hidden; white-space: nowrap; }
+/* a button with a name: picture on top, the name under it, the key on the lower edge; none covers another */
+#ui .h4-card .cmd > span.up { width: 50%; height: 50%; align-self: start; margin-top: 7%; } #ui .h4-card .cmd > span.up > .gi { width: 100%; height: 100%; }
+#ui .h4-card .cmd > span.up + .hk { bottom: calc(-.95 * var(--r)); }
+html.touch #ui .h4-card .cmd > span.up { width: 52%; height: 52%; margin-top: 9%; }
+html.touch #ui .h4-card .cmd .lbl { bottom: 12%; font-size: calc(1.35 * var(--r)); }
+#ui .h4-card .cmd .lbl { position: absolute; left: 2%; right: 2%; top: auto; bottom: 21%; font: 800 calc(1.15 * var(--r))/1.15 var(--text); color: #fff; text-align: center; text-shadow: 0 1px 2px #000, 0 0 3px #000; overflow: hidden; white-space: nowrap; }
 #ui .h4-card .cmd.off { opacity: 1; filter: none; } #ui .h4-card .cmd.off > span:first-child { opacity: .38; filter: grayscale(.7); } #ui .h4-card .cmd.off .hk { opacity: .55; } #ui .h4-card .cmd.off:hover::before { opacity: .35; }
 #ui .h4-card .cmd.locked > span:first-child { opacity: .22; }
 .h4-card .bart { display: flex; align-items: center; justify-content: center; gap: 0; font-size: calc(1.5 * var(--r)); } #ui .h4-card .bart .gi { width: calc(2.2 * var(--r)); height: calc(2.2 * var(--r)); } .h4-card .bart em { font-style: normal; font-size: .8em; color: var(--g); }
