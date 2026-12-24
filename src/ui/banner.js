@@ -49,7 +49,7 @@ export const ORNAMENT_IDS = ['plain', 'bronze', 'silver', 'gold', 'imperial'];
 
 // ---- recolouring ----
 let srcP = null;
-function loadSource() {
+export function loadBanner() {
   if (srcP) return srcP;
   const urls = assetUrls('icons/ui/banner.webp');
   srcP = new Promise((res, rej) => {
@@ -91,7 +91,7 @@ export function bannerUrl(id) {
   const col = colorById(id);
   if (col.hue == null) return Promise.resolve(assetUrls('icons/ui/banner.webp')[0]);
   if (cache.has(col.id)) return cache.get(col.id);
-  const p = loadSource().then((img) => {
+  const p = loadBanner().then((img) => {
     const w = img.naturalWidth, hgt = img.naturalHeight;
     const cv = document.createElement('canvas'); cv.width = w; cv.height = hgt;
     const g = cv.getContext('2d', { willReadFrequently: true });

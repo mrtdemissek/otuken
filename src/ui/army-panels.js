@@ -1,5 +1,5 @@
 // Ötüken - two HUD panels (owner 2026-12-16):
-//  * the unit panel, bottom-left right next to the resources: how many of each unit type you have; a click selects them.
+//  * the unit panel, above the map (a button beside the map opens it): how many of each unit type you have; a click selects them.
 //    (owner 2026-12-18 "birlikler kısmından asker ve köylü basmayı kaldıralım": no training here, the buildings do that);
 //  * the production panel, bottom-right: what is being trained, how many, and the time left.
 // They only read the game, so the simulation is untouched.
@@ -40,15 +40,15 @@ export class ArmyPanels {
   me() { return this.ui._me(); }
 
   // ---------------------------------------------------------------- build
-  build(blRow, hud) {
-    const up = this.unitEl = el('div', 'unitpanel panel');
+  build(bl, hud) {
+    const up = this.unitEl = el('div', 'h4-units');
     const head = el('div', 'up-head');
     head.append(el('span', 'up-title', tr('Birlikler')));
     this.listEl = el('div', 'up-list');
     up.append(head, this.listEl);
-    blRow.append(up);
+    bl.append(up);
 
-    const pp = this.prodEl = el('div', 'prodpanel panel hidden');
+    const pp = this.prodEl = el('div', 'h4-prod hidden');
     pp.append(el('div', 'pp-head', tr('Üretimde')));
     this.plistEl = el('div', 'pp-list');
     pp.append(this.plistEl);
@@ -176,13 +176,11 @@ export class ArmyPanels {
       if (row._bw !== w) row._bar.style.transform = row._bw = w;
     }
   }
-  // the bottom panels (selection + command card) reach under the production panel on narrower screens: lift it above
-  // them. Only the horizontal extents are compared, which the lift does not change (so it never flickers).
+  // the production panel stands on the commands, whose height changes with the selection
   _lift() {
-    const bt = this.ui.hudEl && this.ui.hudEl.querySelector('.bottom'); if (!bt) return;
-    const a = bt.getBoundingClientRect(), b = this.prodEl.getBoundingClientRect();
-    const hit = a.width > 0 && b.width > 0 && a.right > b.left - 6 && a.left < b.right + 6;
-    if (this.prodEl.classList.contains('lift') !== hit) this.prodEl.classList.toggle('lift', hit);
+    const c = this.ui.cardEl, r = c && !c.classList.contains('empty') ? c.getBoundingClientRect() : null;
+    const b = r && r.height ? Math.ceil((innerHeight - r.top) / (this.ui.uiZ || 1) + 14) + 'px' : '';
+    if (this._bot !== b) { this._bot = b; this.prodEl.style.bottom = b; }
   }
   _prodRow(uid) {
     const u = UNITS[uid];

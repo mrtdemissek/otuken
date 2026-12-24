@@ -19,16 +19,16 @@ const DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="t
 <pattern id="m4kilim" width="24" height="10" patternUnits="userSpaceOnUse"><path d="M0 10 L6 4 L12 10 M12 10 L18 4 L24 10 M6 4 V1 M18 4 V1" fill="none" stroke="#c2934c" stroke-width="1.1"/></pattern></defs></svg>`;
 
 // ---- the frames: an arrowhead button, a plate with stepped kilim corners, ram horns ----
-const poly = (a) => 'M' + a.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L') + 'Z';
-const arrow = (w, hh, i = 0) => {
+export const poly = (a) => 'M' + a.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L') + 'Z';
+export const arrow = (w, hh, i = 0) => {
   const c = hh * .62, s = hh * .19, half = [[c * .98 + i * .3, i], [c * .70 + i * .3, s + i * .6], [c * .44 + i * .5, s + i * .6], [i * 1.5, hh / 2], [c * .44 + i * .5, hh - s - i * .6], [c * .70 + i * .3, hh - s - i * .6], [c * .98 + i * .3, hh - i]];
   return poly([...half, ...half.map(([x, y]) => [w - x, y]).reverse()]);
 };
-const stepped = (w, hh, k, i = 0) => {
+export const stepped = (w, hh, k, i = 0) => {
   const b = k / 2, q = i * .4, half = [[k + q, i], [k + q, b * .9 + q], [b + q, b * .9 + q], [b + q, k + q], [i, k + q]], left = [...half, ...half.map(([x, y]) => [x, hh - y]).reverse()];
   return poly([...left, ...left.map(([x, y]) => [w - x, y]).reverse()]);
 };
-const horns = (x, y, o = 1, t = 1) => `<g transform="translate(${x} ${y}) scale(${o} ${o * t})" fill="none" stroke="url(#m4gold)" stroke-width="3" stroke-linejoin="miter"><path d="M0 15V-16M-4 -7H-13V-17H-31V4H-18V-6H-24M4 -7H13V-17H31V4H18V-6H24"/><path d="M0 -14L6 -21L0 -28L-6 -21Z" fill="#d9b066" stroke="none"/></g>`;
+export const horns = (x, y, o = 1, t = 1) => `<g transform="translate(${x} ${y}) scale(${o} ${o * t})" fill="none" stroke="url(#m4gold)" stroke-width="3" stroke-linejoin="miter"><path d="M0 15V-16M-4 -7H-13V-17H-31V4H-18V-6H-24M4 -7H13V-17H31V4H18V-6H24"/><path d="M0 -14L6 -21L0 -28L-6 -21Z" fill="#d9b066" stroke="none"/></g>`;
 const FRAMES = {
   btn: (w, hh) => `<path class="m4-hot m4-halo" d="${arrow(w, hh)}" fill="#ff7a1e" opacity=".9" filter="url(#m4heat)"/><path d="${arrow(w, hh)}" fill="url(#m4btn)"/><path class="m4-hot" d="${arrow(w, hh)}" fill="url(#m4lit)"/><path d="${arrow(w, hh, 1)}" fill="none" stroke="url(#m4gold)" stroke-width="2"/><path d="${arrow(w, hh, 6)}" fill="none" stroke="#c2934c" stroke-opacity=".38"/><path class="m4-hot" d="${arrow(w, hh, 1)}" fill="none" stroke="url(#m4ember)" stroke-width="2.6"/>`,
   plate: (w, hh, u) => `<path d="${stepped(w, hh, 2.2 * u)}" fill="url(#m4pane)"/><path d="${stepped(w, hh, 2.2 * u, 1)}" fill="none" stroke="url(#m4gold)" stroke-width="2"/><path d="${stepped(w, hh, 2.2 * u, 7)}" fill="none" stroke="#c2934c" stroke-opacity=".45"/><path d="M${-1.2 * u} ${2.2 * u}H${1.1 * u}M${w - 1.1 * u} ${2.2 * u}H${w + 1.2 * u}M${-1.2 * u} ${hh - 2.2 * u}H${1.1 * u}M${w - 1.1 * u} ${hh - 2.2 * u}H${w + 1.2 * u}" stroke="#c2934c" stroke-width="1.6"/><rect x="${3.4 * u}" y="${hh - 2.05 * u}" width="${Math.max(0, w - 6.8 * u)}" height="10" fill="url(#m4kilim)" opacity=".55"/>${horns(w / 2, -.4 * u, u / 11)}${horns(w / 2, hh + .3 * u, u / 14, -1)}`,
@@ -36,6 +36,8 @@ const FRAMES = {
   round: (w, hh) => `<path d="${poly([[w * .3, 1], [w * .7, 1], [w - 1, hh * .3], [w - 1, hh * .7], [w * .7, hh - 1], [w * .3, hh - 1], [1, hh * .7], [1, hh * .3]])}" fill="rgba(11,18,32,.82)" stroke="url(#m4gold)" stroke-width="1.6"/>`,
   player: (w, hh) => `<path d="${poly([[1, hh * .28], [hh * .28, 1], [w - hh * .5, 1], [w - 1, hh / 2], [w - hh * .5, hh - 1], [hh * .28, hh - 1], [1, hh * .72]])}" fill="rgba(11,18,32,.82)" stroke="url(#m4gold)" stroke-width="1.6"/>`,
 };
+// the in-game interface's own frames (hud4.js)
+export const addFrames = (o) => { Object.assign(FRAMES, o); };
 let seer = null;
 const unit = (e) => parseFloat(getComputedStyle(e).getPropertyValue('--r-px')) || Math.max(6.4, Math.min(innerWidth / 192, innerHeight / 108, 20));
 function draw(e) {
